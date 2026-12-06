@@ -89,6 +89,8 @@ flowchart LR
 
 ---
 
+Search scores up to 20 passages at the default limit of 8 and up to 40 at the Desktop limit of 30. Set `GM_RERANK_TOP_K` to override the maximum. Additional results retain retrieval order and carry low confidence. `GM_RERANK_MODEL` selects the encoder and `GM_NO_RERANK=1` disables reranking.
+
 ## Safe Exports & `brain-safe-mcp`
 
 External agents using third-party endpoints (such as OpenCode on OpenRouter) never receive access to `~/memories` or `brain-mcp`. Instead, Brain enforces a default-deny outbound export pipeline and a quarantined inbound proposal queue (see [safe-propose-inbox-spec.md](docs/safe-propose-inbox-spec.md)).

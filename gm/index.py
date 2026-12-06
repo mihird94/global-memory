@@ -794,24 +794,35 @@ def recall(
 
         # Stage 2: ONNX cross-encoder reranking on the winning chunk text
         rerank_scores: list[float] | None = None
-        if use_rerank and len(candidates) >= 1:
-            passages = [c["chunk_text"][:900] for c in candidates]
+        if use_rerank and candidates:
+            try:
+                cap = max(1, int(os.environ.get("GM_RERANK_TOP_K", "40")))
+            except ValueError:
+                cap = 40
+            rerank_k = min(max(limit * 2, 20), cap)
+            passages = [c["chunk_text"][:900] for c in candidates[:rerank_k]]
             rerank_scores = rerank_candidates(query, passages, cache_dir=root / ".gm" / "models")
 
-        reranked = rerank_scores is not None
+        reranked = bool(rerank_scores)
         mode_parts = ["hybrid" if vec_hits else "fts"]
         if reranked:
             mode_parts.append("rerank")
         mode = "+".join(mode_parts)
 
         # Stage 3: Final scoring + confidence gating
+        tail_ceiling = min(min(rerank_scores) * 0.5, 0.149) if rerank_scores else 0.0
         proj_l = request.project.lower()
         scored: list[tuple[float, dict[str, Any]]] = []
         for idx, c in enumerate(candidates):
-            base = rerank_scores[idx] if reranked else (rrf_scores[idx] * 30.0)
-            if proj_l and c["project"].lower() == proj_l:
-                base += 0.12 if reranked else base * 0.35
-            base *= _recency_multiplier(c["bucket"], c["updated_at"])
+            has_score = rerank_scores is not None and idx < len(rerank_scores)
+            if reranked and not has_score:
+                # Unscored results retain retrieval order below even a decayed episode.
+                base = tail_ceiling * rrf_scores[idx] / rrf_scores[0]
+            else:
+                base = rerank_scores[idx] if has_score else rrf_scores[idx] * 30.0
+                if proj_l and c["project"].lower() == proj_l:
+                    base += 0.12 if has_score else base * 0.35
+                base *= _recency_multiplier(c["bucket"], c["updated_at"])
             if min_score > 0.0 and base < min_score:
                 continue
             scored.append(
@@ -830,8 +841,8 @@ def recall(
                         "rel_path": c["rel_path"],
                         "snippet": _make_snippet(c["chunk_text"], q_tokens),
                         "score": round(base, 4),
-                        "confidence": _confidence_label(base, reranked),
-                        "mode": mode,
+                        "confidence": _confidence_label(base, has_score),
+                        "mode": mode if has_score else mode_parts[0],
                     },
                 )
             )

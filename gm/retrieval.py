@@ -92,7 +92,7 @@ def _get_reranker(cache_dir: Path) -> Any | None:
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 
         cache_dir.mkdir(parents=True, exist_ok=True)
-        enc = TextCrossEncoder(model_name=model, cache_dir=str(cache_dir))
+        enc = TextCrossEncoder(model_name=model, cache_dir=str(cache_dir), threads=4)
         _RERANKER_CACHE[key] = enc
         return enc
     except Exception:
@@ -111,7 +111,12 @@ def rerank_candidates(
     if enc is None:
         return None
     try:
-        raw_scores = list(enc.rerank(query, documents))
+        # Pair similarly sized passages to limit padding and peak activation memory.
+        order = sorted(range(len(documents)), key=lambda i: len(documents[i]))
+        scores = enc.rerank(query, [documents[i] for i in order], batch_size=2)
+        raw_scores = [0.0] * len(order)
+        for i, score in zip(order, scores, strict=True):
+            raw_scores[i] = score
         # Apply sigmoid so logits map cleanly to (0, 1)
         return [1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, float(s))))) for s in raw_scores]
     except Exception:

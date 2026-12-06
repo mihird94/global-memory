@@ -206,6 +206,41 @@ def test_facts_episodes_buckets_and_hybrid_rerank_pipeline(
     assert all_hits[1]["confidence"] == "medium"
 
 
+def test_length_batched_reranker_restores_document_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from gm import retrieval
+
+    class Encoder:
+        def rerank(self, query: str, documents: list[str], batch_size: int) -> list[float]:
+            assert documents == ["a", "bb", "ccc"] and batch_size == 2
+            return [-1.0, 0.0, 1.0]
+
+    monkeypatch.setattr(retrieval, "_get_reranker", lambda cache_dir: Encoder())
+    scores = retrieval.rerank_candidates("q", ["ccc", "a", "bb"], tmp_path)
+    assert scores == pytest.approx([0.73105858, 0.26894142, 0.5])
+
+
+def test_rerank_cap_keeps_uncalibrated_tail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from gm import index as gm_index
+
+    root = tmp_path / "memories"
+    for i in range(7):
+        save_memory(root, f"Search calibration example {i}", title=f"Example {i}", kind="fact")
+    monkeypatch.setenv("GM_RERANK_TOP_K", "2")
+    monkeypatch.setattr(gm_index, "embed_query", lambda query: None)
+
+    def score(query: str, docs: list[str], cache_dir: Path) -> list[float]:
+        assert len(docs) == 2
+        return [0.05, 0.31]
+
+    monkeypatch.setattr(gm_index, "rerank_candidates", score)
+    hits = recall(root, "calibration", limit=7)
+    assert len(hits) == 7
+    assert [hit["score"] for hit in hits[:2]] == [0.31, 0.05]
+    assert all(h["mode"] == "fts" and h["confidence"] == "low" and h["score"] < 0.05
+               for h in hits[2:])
+    assert len(recall(root, "calibration", limit=7, min_score=0.05)) == 2
+
+
 def test_chunk_level_indexing_finds_deep_section(tmp_path: Path) -> None:
     root = tmp_path / "memories"
     filler = "Standard operational padding text. " * 120  # > 4000 chars
