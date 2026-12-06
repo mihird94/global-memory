@@ -423,6 +423,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("install-harnesses", help="Wire GM across Antigravity, Claude Code, Codex, Gemini CLI")
     sub.add_parser("doctor", help="Check multi-harness health and index status")
     sub.add_parser("stats", help="Show MCP tool usage & adherence telemetry")
+    p_cons = sub.add_parser("consolidate", help="Run read-only sleep-time store audit (bloat, near-duplicates, stale notes, cache hygiene)")
+    p_cons.add_argument("--json", action="store_true")
+    p_cons.add_argument("--write-report", action="store_true")
+    p_cons.add_argument("--max-chunks", type=int, default=12)
+    p_cons.add_argument("--max-bytes", type=int, default=6144)
+    p_cons.add_argument("--dup-threshold", type=float, default=0.86)
+    p_cons.add_argument("--stale-days", type=int, default=90)
+    p_cons.add_argument("--episode-days", type=int, default=45)
     sub.add_parser("app", aliases=["ui"], help="Open the Brain desktop workspace")
 
     args = parser.parse_args(argv)
@@ -729,6 +737,28 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Total MCP calls: {total} (last: {last_ts or 'n/a'})")
         for tool, n in counts.most_common():
             print(f"  {tool:16s} {n}")
+        return 0
+
+    if args.cmd == "consolidate":
+        from .consolidate import analyze_store, format_report, write_report
+
+        report = analyze_store(
+            root,
+            max_chunks=args.max_chunks,
+            max_bytes=args.max_bytes,
+            dup_threshold=args.dup_threshold,
+            stale_days=args.stale_days,
+            episode_days=args.episode_days,
+        )
+        if args.write_report:
+            report_path = write_report(root, report)
+            report["report_path"] = str(report_path)
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(format_report(report), end="")
+            if args.write_report:
+                print(f"Report written: {report['report_path']}")
         return 0
 
     return 1

@@ -257,6 +257,7 @@ brain store "3.13" --subject build-runner --predicate python-version
 brain project
 brain stats
 brain doctor
+brain consolidate [--write-report] [--json]   # read-only sleep-time hygiene & forgetting audit
 ```
 
 - **Trusted `brain-mcp` server** exposes `12` tools: `brain_context`, `brain_search`, `brain_read`, `brain_store`, `brain_project`, `brain_forget`, `brain_board`, `brain_checkpoint_observe`, `brain_checkpoint_save`, `brain_checkpoint_pending`, `brain_checkpoint_revision`, and `brain_checkpoint_skip`.
