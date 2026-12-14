@@ -129,6 +129,8 @@ def brain_search(
     limit: int = 8,
     as_of: str = "",
     expand: bool = False,
+    branch: str = "",
+    revision: str = "",
 ) -> str:
     """Find matching memory excerpts before relying on a prior decision, fact, or preference.
 
@@ -137,26 +139,32 @@ def brain_search(
 
     Args:
         query: A topic, distinctive name, error code, or symbol from the task.
-        project: A project slug to boost matching notes in that project.
+        project: A ranking boost for ordinary search. Required and strictly scoped for as_of or revision.
         kind: Optional profile, project, decision, lesson, fact, episode, or journal.
         bucket: Use fact for durable knowledge (facts, decisions, lessons, projects, profiles) or episode for daily logs.
-        since: Inclusive start date in YYYY-MM-DD.
-        until: Inclusive end date in YYYY-MM-DD.
+        since: Inclusive document update start date in YYYY-MM-DD.
+        until: Inclusive document update end date in YYYY-MM-DD.
         limit: Positive maximum result count (default 8).
         as_of: Optional YYYY-MM-DD for project-only keyword search by explicit From/Until validity.
             Requires project. Use only with a known reference date. Review unknown and conflicting
             results together. This ranks available notes and cannot reconstruct deleted history.
         expand: Include up to 1,200 characters per journal excerpt in the first eight results
             when a short snippet misses context. Facts and ranking are unchanged.
+        branch: For a coding handoff, supply the target branch with project and revision.
+        revision: Full lowercase Git commit ID. Query by routine name alone. Returns at most
+            one matching structured lesson. Verify against repository tests before reuse.
     """
     t0 = time.perf_counter()
     try:
         hits = recall(gm_home(), query=query, project=project, kind=kind, bucket=bucket,
-                      since=since, until=until, limit=limit, as_of=as_of, expand=expand)
+                      since=since, until=until, limit=limit, as_of=as_of, expand=expand,
+                      branch=branch, revision=revision)
     except ValidationError as exc:
         raise ToolError(validation_message(exc)) from None
     if not hits:
         _log_usage("brain_search", t0, project=project, bucket=bucket, hits=0)
+        if revision:
+            return "No unambiguous revision match. Check the repository contract or defer the edit."
         return "No matching memories. Try a more distinctive term or broaden the filters. Verify directly if the answer matters."
     mode = hits[0].get("mode", "fts")
     reranked = "rerank" in mode
@@ -188,7 +196,7 @@ def brain_search(
             lines.append(f"  Headline · {h['headline']}")
         if h.get("conflicts_with"):
             peers = ", ".join(f"`{c['id']}` ({c['updated_at']})" for c in h["conflicts_with"][:2])
-            lines.append(f"  Conflict · differs from {peers} — verify newer/scoped truth and supersede or brain_forget stale note")
+            lines.append(f"  Conflict · differs from {peers} — check dates and scope. Preserve both until verified.")
         lines.append(f"  {h['snippet']}")
     return "\n".join(lines)
 

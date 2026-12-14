@@ -150,12 +150,15 @@ class Desktop:
         with closing(_connect(self.root)) as conn:
             conn.execute("BEGIN")
             summary = catalog_summary(conn)
-        hits = recall(self.root, query, limit=SEARCH_LIMIT, project_filter=scope.pop("project"), **scope)
+        selective = os.environ.get("GM_DESKTOP_SELECTIVE_RERANK") == "1"
+        hits = recall(self.root, query, limit=SEARCH_LIMIT, project_filter=scope.pop("project"),
+                      selective_rerank=selective, **scope)
         mode = hits[0]["mode"] if hits else ""
         score = hits[0]["score"] if hits else None
         if "rerank" in mode:
             hits = [hit for hit in hits if hit["score"] >= 0.08]
-        return {"items": hits, "mode": mode, "verify": "rerank" in mode and score < 0.25, **summary}
+        verify = ("rerank" in mode and score < 0.25) or (selective and mode == "hybrid")
+        return {"items": hits, "mode": mode, "verify": verify, **summary}
 
     def locate(self, memory_id: str) -> tuple[Path, Path, str, bool]:
         with closing(_connect(self.root)) as conn:

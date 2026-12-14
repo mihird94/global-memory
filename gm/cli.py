@@ -308,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("--until", default="", help="Inclusive end date (YYYY-MM-DD)")
     p_rec.add_argument("--as-of", default="", help="Project-only keyword search by validity date (YYYY-MM-DD). Requires --project.")
     p_rec.add_argument("--expand", action="store_true", help="Include longer journal excerpts in the first eight results")
+    p_rec.add_argument("--branch", default="", help="Check one routine lesson against this Git branch")
+    p_rec.add_argument("--revision", default="", help="Full Git commit ID for --branch and --project")
     p_rec.add_argument("--no-rerank", action="store_true")
     p_rec.add_argument("--limit", type=int, default=8)
     p_rec.add_argument("--json", action="store_true")
@@ -583,13 +585,16 @@ def main(argv: list[str] | None = None) -> int:
         try:
             hits = recall(root, query=q, project=args.project, kind=args.kind, bucket=args.bucket,
                           since=args.since, until=args.until, limit=args.limit, use_rerank=not args.no_rerank,
-                          as_of=args.as_of, expand=args.expand)
+                          as_of=args.as_of, expand=args.expand, branch=args.branch, revision=args.revision)
         except ValidationError as exc:
             p_rec.error(validation_message(exc))
         if args.json:
             print(json.dumps(hits, indent=2))
             return 0
         if not hits:
+            if args.revision:
+                print("No unambiguous revision match. Check the repository contract or defer the edit.")
+                return 0
             print("No matching memories. Try a distinctive term or broaden the filters.")
             return 0
         print(f"[mode: {hits[0].get('mode', 'fts')}, top_conf: {hits[0].get('confidence', 'medium')}]")
@@ -643,9 +648,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "flush-prompt":
         msg = (
-            "Before context compacts, store 1-3 durable facts, architectural decisions, or root-cause lessons "
-            "from this session via `brain_store`. Pass `subject` and `predicate` for a mutable fact, and a one-line "
-            "`headline` for a fact over 400 characters. Keep only verified takeaways and worthwhile milestones."
+            "Before compaction, save only newly verified durable changes via `brain_store`. "
+            "Skip duplicates and write nothing if there is no new durable information. "
+            "Include provenance. Pass `subject` and `predicate` for a mutable fact and a one-line "
+            "`headline` for any fact over 400 characters."
         )
         if args.hook == "claude":
             print(

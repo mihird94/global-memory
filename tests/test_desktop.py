@@ -292,3 +292,22 @@ def test_export_inbox_bridge(desktop: Desktop, tmp_path: Path, monkeypatch: pyte
     assert detail['approved_count'] == 1 and detail['inbox_pending_count'] == 1
     detail = desktop.export_inbox_discard({'bundle': 'test', 'proposal_id': pii['id']})
     assert detail['inbox_pending_count'] == 0
+
+
+def test_selective_rerank_is_an_opt_in_desktop_trial(desktop: Desktop, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GM_DESKTOP_SELECTIVE_RERANK", raising=False)
+    monkeypatch.setattr(index, "embed_texts", lambda texts: [np.ones(1, dtype=np.float32) for _ in texts])
+    monkeypatch.setattr(index, "embed_query", lambda q: np.ones(1, dtype=np.float32))
+    monkeypatch.setattr(index, "rerank_candidates", lambda q, docs, cache_dir: [0.8] * len(docs))
+    save_memory(desktop.root, "Blue queue", title="Cedar", project="east")
+    index.sync_index(desktop.root, with_embeddings=True)
+    query = {"query": "cedar"}
+    assert desktop.search(query)["mode"] == "hybrid+rerank"
+    monkeypatch.setenv("GM_DESKTOP_SELECTIVE_RERANK", "1")
+    result = desktop.search(query)
+    assert result["mode"] == "hybrid" and result["verify"]
+    assert index.recall(desktop.root, "cedar")[0]["mode"] == "hybrid+rerank"
+    assert desktop.search({"query": "queue"})["mode"] == "hybrid+rerank"
+    save_memory(desktop.root, "Green queue", title="Cedar", project="west")
+    index.sync_index(desktop.root, with_embeddings=True)
+    assert desktop.search(query)["mode"] == "hybrid+rerank"

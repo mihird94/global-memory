@@ -1,6 +1,6 @@
 {
   "name": "brain-desktop",
-  "version": "3.2.1",
+  "version": "3.2.2",
   "private": true,
   "productName": "Brain",
   "description": "Desktop workspace for Brain's local Markdown memory store",

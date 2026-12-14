@@ -159,6 +159,20 @@ class SearchRequest(SearchFilters):
     query: str
     limit: int = 8
     as_of: str = ""
+    branch: str = ""
+    revision: str = ""
+
+    @model_validator(mode="after")
+    def check_handoff(self) -> SearchRequest:
+        if not (self.branch or self.revision):
+            return self
+        if not self.project or not self.branch or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", self.revision):
+            raise PydanticCustomError("handoff_scope", "Supply project, branch and the full lowercase Git commit ID.")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", self.query):
+            raise PydanticCustomError("handoff_query", "Use just the routine identifier as the query.")
+        if self.as_of or self.since or self.until or self.kind not in ("", "lesson") or self.bucket == "episode":
+            raise PydanticCustomError("handoff_filters", "Revision checks search lessons without date filters.")
+        return self
 
     @model_validator(mode="after")
     def check_as_of(self) -> SearchRequest:

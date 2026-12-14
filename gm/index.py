@@ -18,6 +18,7 @@ import numpy as np
 
 from .asof import prefer_as_of
 from .episodes import expand_episodes
+from .handoff import checked_lesson
 from .retrieval import (
     blob_to_vec,
     embed_model,
@@ -752,13 +753,18 @@ def recall(
     project_filter: str = "",
     as_of: str = "",
     expand: bool = False,
+    branch: str = "",
+    revision: str = "",
+    selective_rerank: bool = False,
 ) -> list[dict[str, Any]]:
     """3-stage chunk-level hybrid recall: FTS5 + Ollama embeddings -> RRF -> ONNX rerank + confidence."""
     request = SearchRequest(query=query, project=project, kind=kind, bucket=bucket, since=since,
-                            until=until, limit=limit, as_of=as_of)
-    if request.as_of:
+                            until=until, limit=limit, as_of=as_of, branch=branch, revision=revision)
+    if request.revision and min_score > 0:
+        raise ValueError("Revision checks require the full candidate window. Omit min_score.")
+    if request.as_of or request.revision:
         if project_filter and project_filter.casefold() != request.project:
-            raise ValueError("The point-in-time project must match the project filter.")
+            raise ValueError("The requested project must match the project filter.")
         project_filter = request.project
         use_rerank = False
     # Never block agent recall on bulk doc embedding; throttle directory walks via 60s TTL
@@ -768,12 +774,18 @@ def recall(
     limit = max(request.limit, 32) if request.as_of else request.limit
     scope = dict(bucket=request.bucket, kind=request.kind, since=request.since, until=request.until,
                  project_filter=project_filter)
+    if request.revision:
+        scope["kind"] = "lesson"
+        limit = 10
 
     q_tokens = re.findall(r"[A-Za-z0-9_]+", query)
     conn = _connect(root)
     try:
         fts_hits = _fts_chunk_candidates(conn, query, **scope)
-        q_vec = None if request.as_of else embed_query(query)
+        if request.revision and len(fts_hits) >= 35:
+            # Multiple chunks of a few lessons can saturate FTS before document deduplication.
+            return []
+        q_vec = None if request.as_of or request.revision else embed_query(query)
         vec_hits = (
             _vector_chunk_candidates(conn, q_vec, **scope)
             if q_vec is not None
@@ -808,6 +820,10 @@ def recall(
         rrf_scores = [sc for sc, _ in ranked_docs]
 
         # Stage 2: ONNX cross-encoder reranking on the winning chunk text
+        if selective_rerank and vec_hits and sum(
+            c["title"].casefold() == query.casefold() for c in candidates
+        ) == 1:
+            use_rerank = False
         rerank_scores: list[float] | None = None
         if use_rerank and candidates:
             try:
@@ -863,6 +879,8 @@ def recall(
             )
         scored.sort(key=lambda x: x[0], reverse=True)
         top_hits = [item for _, item in scored[:limit]]
+        if request.revision:
+            return checked_lesson(root, top_hits, query, request.branch, request.revision)
         _detect_read_conflicts(conn, top_hits)
         if request.as_of:
             prefer_as_of(conn, top_hits, query, date.fromisoformat(request.as_of))
@@ -981,7 +999,9 @@ def build_context(
             pass
 
     sections.append(
-        "_Use `brain_search(query)` for excerpts, `brain_read(id)` for full notes, and `brain_store(...)` to save a memory. "
+        "_Use `brain_search(query)` for excerpts, `expand=True` for journal context and `brain_read(id_or_path)` "
+        "for full notes. Verify dates, project and revision before reuse. Abstain if support is missing. "
+        "Save verified changes with `brain_store(...)`. "
         "Use `brain_board(action=\"inbox\", actor=...)` or `brain board inbox --for <session>` for cross-agent messages._"
     )
     return "\n\n".join(sections)

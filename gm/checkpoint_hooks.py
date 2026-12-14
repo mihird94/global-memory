@@ -191,8 +191,9 @@ def review_context(root, *, surface: str, harness: str, session: str, turn: str,
     if item["outcome"] != "pending":
         return {}
     context = "Explicit memory request. " if explicit else "At completion, review for a durable memory. "
-    context += (f"Checkpoint ID: {item['id']}. Use brain_checkpoint_save for a verified fact, decision, "
-                "lesson, project update, or milestone. Otherwise use brain_checkpoint_skip with a bounded reason.")
+    context += (f"Checkpoint ID: {item['id']}. Use brain_checkpoint_save for a newly verified fact, decision, "
+                "lesson, project update, or milestone. Include a headline for facts over 400 characters. "
+                "Avoid duplicates. Otherwise use brain_checkpoint_skip with a bounded reason.")
     earlier = [row["id"] for row in pending(root, harness=harness, session=session) if row["turn"] != turn]
     if earlier:
         context += "\nEarlier pending checkpoint IDs: " + ", ".join(earlier[-8:])

@@ -246,6 +246,8 @@ The first Electron launch may download its runtime. Use `brain --home /path/to/m
 
 ---
 
+For an optional desktop performance trial, launch `GM_DESKTOP_SELECTIVE_RERANK=1 brain app`. Hybrid searches skip the reranker only for a single exact title match in the candidate set. Unscored results still require source verification. Relaunch without the variable to restore always-on reranking. MCP and CLI behavior is unchanged.
+
 ## CLI and MCP
 
 ```bash
@@ -253,6 +255,7 @@ brain context
 brain search "sqlite concurrency" --bucket fact --since 2026-11-01
 brain search "Clover timeout" --project relay --as-of 2025-12-31
 brain search "migration review" --bucket episode --expand
+brain search rebate --project orchard --branch release --revision "$(git rev-parse HEAD)"
 brain read notes/lessons/global-lessons
 brain store "Use WAL mode for concurrent SQLite access" --kind decision --project global-memory
 brain store "3.13" --subject build-runner --predicate python-version
@@ -261,6 +264,14 @@ brain stats
 brain doctor
 brain consolidate [--write-report] [--json]   # read-only sleep-time hygiene & forgetting audit
 ```
+
+For a coding handoff, verify the target checkout first. Pass the routine identifier alone with the project, exact branch and full commit hash to search. The trusted MCP equivalent is `brain_search(query="rebate", project="orchard", branch="release", revision=head)` where `head` is the full lowercase commit ID. This optional keyword lookup reads project lessons with a JSON body such as the following.
+
+```json
+{"routine":"rebate","branch":"release","revision":"0123456789abcdef0123456789abcdef01234567","expression":"x - 5"}
+```
+
+The lookup returns at most one matching record. It withholds ambiguous or malformed evidence and stops if ten results fill the search window. A match is advisory. Check the working tree and repository tests before using a convention. Defer when evidence is incomplete. Brain never executes the expression.
 
 Use `--expand` or `brain_search(query="migration review", bucket="episode", expand=True)` when you need more context from journal entries. Within the first eight results, eligible excerpts can grow to 1,200 characters each. Expansion keeps the same sources, ranking and fact snippets. Omit the flag to return to compact excerpts.
 
