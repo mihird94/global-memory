@@ -306,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("--bucket", default="", choices=["", "fact", "episode"])
     p_rec.add_argument("--since", default="", help="Inclusive start date (YYYY-MM-DD)")
     p_rec.add_argument("--until", default="", help="Inclusive end date (YYYY-MM-DD)")
+    p_rec.add_argument("--as-of", default="", help="Project-only keyword search by validity date (YYYY-MM-DD). Requires --project.")
+    p_rec.add_argument("--expand", action="store_true", help="Include longer journal excerpts in the first eight results")
     p_rec.add_argument("--no-rerank", action="store_true")
     p_rec.add_argument("--limit", type=int, default=8)
     p_rec.add_argument("--json", action="store_true")
@@ -580,7 +582,8 @@ def main(argv: list[str] | None = None) -> int:
         q = " ".join(args.query)
         try:
             hits = recall(root, query=q, project=args.project, kind=args.kind, bucket=args.bucket,
-                          since=args.since, until=args.until, limit=args.limit, use_rerank=not args.no_rerank)
+                          since=args.since, until=args.until, limit=args.limit, use_rerank=not args.no_rerank,
+                          as_of=args.as_of, expand=args.expand)
         except ValidationError as exc:
             p_rec.error(validation_message(exc))
         if args.json:
@@ -594,6 +597,8 @@ def main(argv: list[str] | None = None) -> int:
             proj = f" [{h['project']}]" if h["project"] else ""
             sec = f" > {h['heading']}" if h.get("heading") and h["heading"] != h["title"] else ""
             print(f"- {h['title']}{sec} ({h['bucket']}/{h['kind']}{proj}, {h['updated_at']}, score={h['score']}, {h['confidence']})  id:{h['id']}")
+            if "validity" in h:
+                print(f"  {args.as_of} · {h['validity']} validity window · verify all relevant sources")
             if h["headline"] and h["headline"] != h["title"]:
                 print(f"  Headline · {h['headline']}")
             if h.get("conflicts_with"):

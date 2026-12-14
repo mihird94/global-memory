@@ -325,6 +325,34 @@ def test_read_time_lazy_conflict_detection(tmp_path: Path) -> None:
     assert not scoped_hits[0].get("conflicts_with")
 
 
+@pytest.mark.parametrize("other_value, conflict", [("5 seconds", False), ("15 seconds", True)])
+def test_conflicts_compare_values_without_following_metadata(tmp_path, other_value, conflict, monkeypatch):
+    monkeypatch.setenv("GM_NO_EMBED", "1")
+    monkeypatch.setenv("GM_NO_BG_EMBED", "1")
+    for source, value, year in [("alpha", "5 seconds", 2025), ("beta", other_value, 2026)]:
+        save_memory(
+            tmp_path,
+            f"- **Value:** {value}\n- **Applies to:** production\n- **Valid from:** {year}-01-01",
+            title=f"Cedar service request timeout {source}",
+        )
+    hits = recall(tmp_path, "Cedar service request timeout", use_rerank=False)
+    assert len(hits) == 2
+    for hit in hits:
+        assert "**Valid from:**" in hit["snippet"]
+        assert bool(hit.get("conflicts_with")) == conflict
+
+
+def test_superseded_values_do_not_trigger_conflict(tmp_path, monkeypatch):
+    monkeypatch.setenv("GM_NO_EMBED", "1")
+    monkeypatch.setenv("GM_NO_BG_EMBED", "1")
+    for subject, old in [("Cedar primary", 10), ("Cedar secondary", 30)]:
+        for value in (old, 20):
+            save_memory(tmp_path, f"{value} seconds", subject=subject, predicate="service request timeout")
+    hits = recall(tmp_path, "Cedar service request timeout", use_rerank=False)
+    assert len(hits) == 2
+    assert all("**Supersedes:**" in h["snippet"] and not h.get("conflicts_with") for h in hits)
+
+
 def test_project_repo_root_and_slug_normalization(tmp_path: Path) -> None:
     root = tmp_path / "memories"
     repo_dir = tmp_path / "projects" / "office"

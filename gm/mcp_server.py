@@ -127,6 +127,8 @@ def brain_search(
     since: str = "",
     until: str = "",
     limit: int = 8,
+    as_of: str = "",
+    expand: bool = False,
 ) -> str:
     """Find matching memory excerpts before relying on a prior decision, fact, or preference.
 
@@ -141,11 +143,16 @@ def brain_search(
         since: Inclusive start date in YYYY-MM-DD.
         until: Inclusive end date in YYYY-MM-DD.
         limit: Positive maximum result count (default 8).
+        as_of: Optional YYYY-MM-DD for project-only keyword search by explicit From/Until validity.
+            Requires project. Use only with a known reference date. Review unknown and conflicting
+            results together. This ranks available notes and cannot reconstruct deleted history.
+        expand: Include up to 1,200 characters per journal excerpt in the first eight results
+            when a short snippet misses context. Facts and ranking are unchanged.
     """
     t0 = time.perf_counter()
     try:
         hits = recall(gm_home(), query=query, project=project, kind=kind, bucket=bucket,
-                      since=since, until=until, limit=limit)
+                      since=since, until=until, limit=limit, as_of=as_of, expand=expand)
     except ValidationError as exc:
         raise ToolError(validation_message(exc)) from None
     if not hits:
@@ -169,10 +176,14 @@ def brain_search(
         header += "\n_Open the source with brain_read to verify a match before relying on it._"
 
     lines = [header]
+    if as_of.strip():
+        lines.append(f"Project-only keyword search for {as_of.strip()}. Until is exclusive. Verify dates, scope and competing values before acting.")
     for h in hits:
         proj = f" [{h['project']}]" if h["project"] else ""
         sec = f" > {h['heading']}" if h["heading"] and h["heading"] != h["title"] else ""
         lines.append(f"- **{h['title']}{sec}** ({h['bucket']}/{h['kind']}{proj}, {h['updated_at']}, {h['confidence']}) `id:{h['id']}`")
+        if "validity" in h:
+            lines.append(f"  Validity window · {h['validity']}")
         if h["headline"] and h["headline"] != h["title"]:
             lines.append(f"  Headline · {h['headline']}")
         if h.get("conflicts_with"):

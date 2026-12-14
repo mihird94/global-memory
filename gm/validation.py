@@ -158,6 +158,20 @@ class SearchFilters(BaseModel):
 class SearchRequest(SearchFilters):
     query: str
     limit: int = 8
+    as_of: str = ""
+
+    @model_validator(mode="after")
+    def check_as_of(self) -> SearchRequest:
+        if self.as_of:
+            if not self.project:
+                raise PydanticCustomError("as_of_scope", "Supply a project for point-in-time search.")
+            try:
+                if date.fromisoformat(self.as_of).isoformat() == self.as_of:
+                    return self
+            except ValueError:
+                pass
+            raise PydanticCustomError("as_of_date", "Use a real calendar date in YYYY-MM-DD for as_of.")
+        return self
 
     @field_validator("query")
     @classmethod

@@ -251,6 +251,8 @@ The first Electron launch may download its runtime. Use `brain --home /path/to/m
 ```bash
 brain context
 brain search "sqlite concurrency" --bucket fact --since 2026-11-01
+brain search "Clover timeout" --project relay --as-of 2025-12-31
+brain search "migration review" --bucket episode --expand
 brain read notes/lessons/global-lessons
 brain store "Use WAL mode for concurrent SQLite access" --kind decision --project global-memory
 brain store "3.13" --subject build-runner --predicate python-version
@@ -259,6 +261,20 @@ brain stats
 brain doctor
 brain consolidate [--write-report] [--json]   # read-only sleep-time hygiene & forgetting audit
 ```
+
+Use `--expand` or `brain_search(query="migration review", bucket="episode", expand=True)` when you need more context from journal entries. Within the first eight results, eligible excerpts can grow to 1,200 characters each. Expansion keeps the same sources, ranking and fact snippets. Omit the flag to return to compact excerpts.
+
+For a known effective date, pass `--as-of YYYY-MM-DD` or use `brain_search(query="Clover timeout", project="relay", as_of="2025-12-31")`. This opt-in keyword mode requires a project and restricts results to it. It considers up to 32 candidates at the default limit, favors whole query terms in titles and moves facts outside their stated validity window down the list. Ordinary searches keep hybrid ranking and a soft project preference.
+
+The date applies to standalone facts with a title and three explicit fields. For example, a fact body can contain these lines.
+
+```markdown
+- **Value:** 250 ms
+- **From:** 2025-01-01
+- **Until:** 2026-01-01
+```
+
+`From` is inclusive and `Until` is exclusive. Missing dates, extra qualifiers and unrecognized layouts yield `unknown`. Review competing values and their original sources before acting. Search only considers indexed records and cannot restore archived history. The existing `since` and `until` filters still refer to the document update date.
 
 - **Trusted `brain-mcp` server** exposes `12` tools: `brain_context`, `brain_search`, `brain_read`, `brain_store`, `brain_project`, `brain_forget`, `brain_board`, `brain_checkpoint_observe`, `brain_checkpoint_save`, `brain_checkpoint_pending`, `brain_checkpoint_revision`, and `brain_checkpoint_skip`.
 - **Restricted `brain-safe-mcp` server** exposes `4` tools: `safe_context`, `safe_search`, `safe_read`, and `safe_propose`.

@@ -10,12 +10,14 @@ import sqlite3
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from .asof import prefer_as_of
+from .episodes import expand_episodes
 from .retrieval import (
     blob_to_vec,
     embed_model,
@@ -653,8 +655,12 @@ def _jaccard(a: set[str], b: set[str]) -> float:
 
 def _extract_value_text(hit: dict[str, Any]) -> str:
     txt = hit.get("headline") or hit.get("snippet") or ""
-    m = re.search(r"\*\*Value:\*\*\s*([^\n]+)", hit.get("snippet", ""))
-    return m.group(1).strip() if m else txt
+    # Snippets collapse line breaks. Stop at the next Markdown field so dates
+    # and superseded literals are not compared as part of the current value.
+    m = re.search(r"\*\*Value:\*\*[ \t]*([^\n]+)", hit.get("snippet", ""))
+    if not m:
+        return txt
+    return re.split(r"\s+[-*+]\s+\*\*[^*\n]+:\*\*", m[1], maxsplit=1)[0].strip()
 
 
 def _detect_read_conflicts(conn: sqlite3.Connection, hits: list[dict[str, Any]]) -> None:
@@ -744,13 +750,22 @@ def recall(
     min_score: float = 0.0,
     *,
     project_filter: str = "",
+    as_of: str = "",
+    expand: bool = False,
 ) -> list[dict[str, Any]]:
     """3-stage chunk-level hybrid recall: FTS5 + Ollama embeddings -> RRF -> ONNX rerank + confidence."""
-    request = SearchRequest(query=query, project=project, kind=kind, bucket=bucket, since=since, until=until, limit=limit)
+    request = SearchRequest(query=query, project=project, kind=kind, bucket=bucket, since=since,
+                            until=until, limit=limit, as_of=as_of)
+    if request.as_of:
+        if project_filter and project_filter.casefold() != request.project:
+            raise ValueError("The point-in-time project must match the project filter.")
+        project_filter = request.project
+        use_rerank = False
     # Never block agent recall on bulk doc embedding; throttle directory walks via 60s TTL
     ttl = float(os.environ.get("GM_SYNC_TTL", "60"))
     sync_index(root, with_embeddings=False, background_embed=True, max_age_seconds=ttl)
-    query, limit = request.query, request.limit
+    query = request.query
+    limit = max(request.limit, 32) if request.as_of else request.limit
     scope = dict(bucket=request.bucket, kind=request.kind, since=request.since, until=request.until,
                  project_filter=project_filter)
 
@@ -758,7 +773,7 @@ def recall(
     conn = _connect(root)
     try:
         fts_hits = _fts_chunk_candidates(conn, query, **scope)
-        q_vec = embed_query(query)
+        q_vec = None if request.as_of else embed_query(query)
         vec_hits = (
             _vector_chunk_candidates(conn, q_vec, **scope)
             if q_vec is not None
@@ -849,6 +864,11 @@ def recall(
         scored.sort(key=lambda x: x[0], reverse=True)
         top_hits = [item for _, item in scored[:limit]]
         _detect_read_conflicts(conn, top_hits)
+        if request.as_of:
+            prefer_as_of(conn, top_hits, query, date.fromisoformat(request.as_of))
+            top_hits = top_hits[:request.limit]
+        if expand:
+            expand_episodes(conn, top_hits, query)
         return top_hits
     finally:
         conn.close()
