@@ -642,7 +642,9 @@ class Board:
             if draft.idempotency_key:
                 existing = conn.execute(
                     """
-                    SELECT t.id, t.kind, t.status, m.id AS post_id
+                    SELECT t.id, t.kind, t.status, m.id AS post_id,
+                           t.title, t.project, t.channel, t.priority, t.supervisor,
+                           t.assignee, t.metadata, m.body, m.refs, m.payload
                     FROM messages m JOIN threads t ON t.id = m.thread_id
                     WHERE m.author = ? COLLATE NOCASE
                       AND m.idempotency_key = ?
@@ -652,6 +654,19 @@ class Board:
                     (draft.author, draft.idempotency_key),
                 ).fetchone()
                 if existing is not None:
+                    # Opening keys are actor-wide. Never return another assignment
+                    # when a supervisor accidentally reuses a request identifier.
+                    if "assignment" in (draft.kind, existing["kind"]):
+                        fields = ("kind", "project", "title", "body", "supervisor",
+                                  "assignee", "channel", "priority")
+                        if (any(existing[f] != getattr(draft, f) for f in fields)
+                                or json.loads(existing["refs"]) != draft.refs
+                                or json.loads(existing["metadata"]) != (metadata or {})
+                                or existing["payload"] != payload_json):
+                            raise ValueError(
+                                "Assignment retry key already used for a different request. "
+                                "Verify the original brief and recipient or use a new key for new work."
+                            )
                     return {
                         "id": existing["id"],
                         "post_id": existing["post_id"],
@@ -736,6 +751,7 @@ class Board:
         assignee: str,
         project: str = "",
         priority: str = "normal",
+        idempotency_key: str = "",
     ) -> dict[str, Any]:
         draft = AssignmentDraft(
             title=title,
@@ -754,8 +770,12 @@ class Board:
             assignee=draft.assignee,
             project=draft.project,
             priority=draft.priority,
+            idempotency_key=idempotency_key,
         )
-        return {"id": res["id"], "status": res["status"]}
+        result = {"id": res["id"], "status": res["status"]}
+        if res.get("deduplicated"):
+            result["deduplicated"] = True
+        return result
 
     def _list_in_conn(
         self,

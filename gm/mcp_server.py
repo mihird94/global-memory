@@ -131,6 +131,8 @@ def brain_search(
     expand: bool = False,
     branch: str = "",
     revision: str = "",
+    prior_routine: str = "",
+    verified_contract: str = "",
 ) -> str:
     """Find matching memory excerpts before relying on a prior decision, fact, or preference.
 
@@ -153,12 +155,17 @@ def brain_search(
         branch: For a coding handoff, supply the target branch with project and revision.
         revision: Full lowercase Git commit ID. Query by routine name alone. Returns at most
             one matching structured lesson. Verify against repository tests before reuse.
+        prior_routine: Only after an exact miss and a verified, unique, committed rename.
+            Confirm a clean trusted checkout, unchanged contract and tests from the direct parent.
+        verified_contract: Exact committed expression for that rename. Requires prior_routine.
+            The caller verifies Git. Brain checks active lessons and never executes the result.
     """
     t0 = time.perf_counter()
     try:
         hits = recall(gm_home(), query=query, project=project, kind=kind, bucket=bucket,
                       since=since, until=until, limit=limit, as_of=as_of, expand=expand,
-                      branch=branch, revision=revision)
+                      branch=branch, revision=revision, prior_routine=prior_routine,
+                      verified_contract=verified_contract)
     except ValidationError as exc:
         raise ToolError(validation_message(exc)) from None
     if not hits:
@@ -190,6 +197,8 @@ def brain_search(
         proj = f" [{h['project']}]" if h["project"] else ""
         sec = f" > {h['heading']}" if h["heading"] and h["heading"] != h["title"] else ""
         lines.append(f"- **{h['title']}{sec}** ({h['bucket']}/{h['kind']}{proj}, {h['updated_at']}, {h['confidence']}) `id:{h['id']}`")
+        if "prior_routine" in h:
+            lines.append(f"  Caller-verified rename · {h['prior_routine']} → {h['requested_routine']} · recheck Git and tests.")
         if "validity" in h:
             lines.append(f"  Validity window · {h['validity']}")
         if h["headline"] and h["headline"] != h["title"]:
@@ -354,6 +363,9 @@ def brain_board(
         read: Read `thread_id`, optionally after `since_post_id`, and set `actor` and `mark_read=True` to advance the cursor.
         open: Start a `discussion`, `request`, `broadcast`, or `assignment` (`title`, `actor`, `message`, `to`).
         assign: Shorthand to open an `assignment` (`title`, `actor` as supervisor, `to` as [assignee], `message` as brief).
+            Use one unique idempotency_key per supervisor request across all projects.
+            Retry only the identical assignment with that key. If deduplicated, read the
+            existing thread before resuming. Acknowledgement does not mean acceptance.
         post: Post a message (`message_kind`: message|question|answer|proposal|decision|handoff|ack) or `status` transition.
         ack: Mark `thread_id` read and acknowledged by `actor`, optionally through `up_to_post_id`;
             set `post_ack=True` or provide `message` to append an acknowledgement message.
@@ -407,6 +419,7 @@ def brain_board(
                 assignee=assignee,
                 project=project,
                 priority=priority,
+                idempotency_key=idempotency_key,
             )
         elif act == "post":
             if thread_id is None:

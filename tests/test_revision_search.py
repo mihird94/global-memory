@@ -88,7 +88,34 @@ def test_steering_reflects_trusted_search_contract():
     params = inspect.signature(brain_search).parameters
     policy = harnesses._load_policy_prompt()
     skill = (harnesses._repo_root() / "SKILL.md").read_text()
-    for key in ("project", "as_of", "branch", "revision", "expand", "since", "until"):
+    for key in ("project", "as_of", "branch", "revision", "expand", "since", "until", "prior_routine", "verified_contract"):
         assert key in params and key in policy and key in skill
     assert "seven-tool" not in policy
     assert "restricted" in policy.lower() and "restricted" in skill.lower()
+
+
+def test_explicit_rename(home, capsys):
+    save(home, 0, CARD)
+    opts = dict(**ARGS, prior_routine="rebate", verified_contract="x - 5")
+    assert not index.recall(home, "discount", **ARGS)
+    assert "rebate → discount" in brain_search("discount", **opts)
+    assert cli.main(["search", "discount", "--project", "orchard", "--branch", "release",
+                     "--revision", HEAD, "--prior-routine", "rebate",
+                     "--verified-contract", "x - 5", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["prior_routine"] == "rebate"
+    for field, value in (("verified_contract", "x - 3"), ("branch", "other"),
+                         ("project", "elsewhere"), ("revision", "b" * 40)):
+        assert not index.recall(home, "discount", **{**opts, field: value})
+    for field, value in (("prior_routine", "discount"), ("verified_contract", ""),
+                         ("revision", ""), ("prior_routine", "bad name")):
+        with pytest.raises(ValidationError):
+            index.recall(home, "discount", **{**opts, field: value})
+    save(home, 1, dict(CARD, routine="discount"))
+    assert not index.recall(home, "discount", **opts)
+
+
+@pytest.mark.parametrize("bad", ["malformed", CARD, dict(CARD, routine="discount", revision="")])
+def test_rename_never_bypasses_ambiguity(home, bad):
+    save(home, 0, CARD)
+    save(home, 1, bad)
+    assert not index.recall(home, "discount", prior_routine="rebate", verified_contract="x - 5", **ARGS)

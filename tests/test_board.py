@@ -395,3 +395,55 @@ def test_open_thread_idempotency_does_not_collide_with_reply_key(tmp_path: Path)
     t2_dup = board.open_thread(kind="discussion", title="Thread Two", body="Fresh", author="lead", to=["worker"], idempotency_key="step-1")
     assert t2_dup["deduplicated"] is True
     assert t2_dup["id"] == t2["id"]
+
+
+def test_assignment_retry_across_mcp_and_cli(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("GM_HOME", str(tmp_path))
+    args = dict(action="assign", actor="lead", to=["worker"], project="oak",
+                title="Verify", message="Run tests", idempotency_key="job-17")
+    first = json.loads(brain_board(**args))
+    assert main(["--home", str(tmp_path), "board", "assign", "Verify", "--brief", "Run tests",
+                 "--by", "lead", "--to", "worker", "--project", "oak",
+                 "--idempotency-key", "job-17", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {**first, "deduplicated": True}
+    board = Board(tmp_path)
+    board.post(first["id"], author="worker", status="in_progress", message="Started")
+    assert json.loads(brain_board(**args)) == {**first, "status": "in_progress", "deduplicated": True}
+    assert len(board.list()["threads"]) == 1
+
+
+def test_assignment_key_bound_to_original_request(tmp_path: Path) -> None:
+    board = Board(tmp_path)
+    args = dict(supervisor="lead", assignee="worker", project="oak",
+                title="Verify", brief="Run tests", idempotency_key="job-17")
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows = list(pool.map(lambda _: board.assign(**args), range(15)))
+    assert len({r["id"] for r in rows}) == 1
+    assert sum(bool(r.get("deduplicated")) for r in rows) == 14
+    for field in ("assignee", "project", "brief", "title", "priority"):
+        with pytest.raises(ValueError, match="different request"):
+            board.assign(**{**args, field: "urgent"})
+    assert board.assign(**{**args, "supervisor": "other"})["id"] != rows[0]["id"]
+    for _ in range(2):
+        board.assign(**{**args, "idempotency_key": ""})
+    assert len(board.list()["threads"]) == 4
+
+
+def test_desktop_assignment_retries(tmp_path: Path) -> None:
+    desktop = Desktop(tmp_path)
+    form = dict(supervisor="lead", assignee="worker", project="oak",
+                title="Verify", brief="Run tests", idempotency_key="dialog-1")
+    first = desktop.request("board_assign", form)
+    assert desktop.request("board_assign", form) == {**first, "deduplicated": True}
+    with pytest.raises(ValueError, match="different request"):
+        desktop.request("board_assign", {**form, "brief": "Different work"})
+    assert desktop.request("board_assign", {**form, "idempotency_key": "dialog-2"})["id"] != first["id"]
+
+
+def test_retry_steering_matches_tool():
+    import inspect
+    from gm import harnesses
+    assert "idempotency_key" in inspect.signature(brain_board).parameters
+    for guidance in (harnesses._load_policy_prompt(), (harnesses._repo_root() / "SKILL.md").read_text(),
+                     inspect.getdoc(brain_board)):
+        assert "idempotency_key" in guidance and "deduplicated" in guidance

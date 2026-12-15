@@ -70,6 +70,8 @@ def _board_arguments(parser: argparse.ArgumentParser) -> None:
     assign.add_argument("--by", required=True, help="Supervisor harness or session")
     assign.add_argument("--to", required=True, help="Implementer harness or session")
     assign.add_argument("--project", default="")
+    assign.add_argument("--idempotency-key", default="",
+                        help="Unique request ID per supervisor. Reuse only for an identical retry.")
     assign.add_argument("--priority", choices=PRIORITIES, default="normal")
 
     listing = sub.add_parser("list", help="List threads, optionally scoped to a harness or session")
@@ -163,6 +165,7 @@ def _board_command(root: Path, args: argparse.Namespace, parser: argparse.Argume
                 assignee=args.to,
                 project=args.project,
                 priority=args.priority,
+                idempotency_key=args.idempotency_key,
             )
         elif args.board_cmd == "list":
             result = board.list(
@@ -309,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("--as-of", default="", help="Project-only keyword search by validity date (YYYY-MM-DD). Requires --project.")
     p_rec.add_argument("--expand", action="store_true", help="Include longer journal excerpts in the first eight results")
     p_rec.add_argument("--branch", default="", help="Check one routine lesson against this Git branch")
+    p_rec.add_argument("--prior-routine", default="", help="Verified previous name after a committed rename")
+    p_rec.add_argument("--verified-contract", default="", help="Exact unchanged committed expression. Verify tests and Git first.")
     p_rec.add_argument("--revision", default="", help="Full Git commit ID for --branch and --project")
     p_rec.add_argument("--no-rerank", action="store_true")
     p_rec.add_argument("--limit", type=int, default=8)
@@ -585,7 +590,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             hits = recall(root, query=q, project=args.project, kind=args.kind, bucket=args.bucket,
                           since=args.since, until=args.until, limit=args.limit, use_rerank=not args.no_rerank,
-                          as_of=args.as_of, expand=args.expand, branch=args.branch, revision=args.revision)
+                          as_of=args.as_of, expand=args.expand, branch=args.branch, revision=args.revision,
+                          prior_routine=args.prior_routine, verified_contract=args.verified_contract)
         except ValidationError as exc:
             p_rec.error(validation_message(exc))
         if args.json:
@@ -602,6 +608,8 @@ def main(argv: list[str] | None = None) -> int:
             proj = f" [{h['project']}]" if h["project"] else ""
             sec = f" > {h['heading']}" if h.get("heading") and h["heading"] != h["title"] else ""
             print(f"- {h['title']}{sec} ({h['bucket']}/{h['kind']}{proj}, {h['updated_at']}, score={h['score']}, {h['confidence']})  id:{h['id']}")
+            if "prior_routine" in h:
+                print(f"  Caller-verified rename · {h['prior_routine']} → {h['requested_routine']} · recheck Git and tests.")
             if "validity" in h:
                 print(f"  {args.as_of} · {h['validity']} validity window · verify all relevant sources")
             if h["headline"] and h["headline"] != h["title"]:

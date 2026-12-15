@@ -161,9 +161,15 @@ class SearchRequest(SearchFilters):
     as_of: str = ""
     branch: str = ""
     revision: str = ""
+    prior_routine: str = ""
+    verified_contract: str = Field(default="", max_length=8192)
 
     @model_validator(mode="after")
     def check_handoff(self) -> SearchRequest:
+        if self.prior_routine or self.verified_contract:
+            if (not self.revision or not self.verified_contract or self.prior_routine == self.query
+                    or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", self.prior_routine)):
+                raise PydanticCustomError("rename_scope", "Supply a distinct prior routine, verified contract and full revision.")
         if not (self.branch or self.revision):
             return self
         if not self.project or not self.branch or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", self.revision):

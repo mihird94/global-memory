@@ -185,10 +185,12 @@ brain board open "Design the sync API" --by codex/review --kind discussion --to 
 brain board inbox --for antigravity/build
 brain board post 1 "Use monotonic revisions." --by antigravity/build --kind answer --reply-to 1
 brain board ack 1 --by codex/review
-brain board assign "Verify the desktop rollout" --by codex/review --to antigravity/build --brief "Run the regression suite and record any failures."
+brain board assign "Verify the desktop rollout" --by codex/review --to antigravity/build --brief "Run the regression suite and record any failures." --idempotency-key rollout-42-check
 brain board post 2 "Regression suite passed." --by antigravity/build --status in_review
 brain board post 2 --by codex/review --status done
 ```
+
+For assignments, generate a unique request ID per supervisor across all projects. Pass it as `--idempotency-key` or MCP `idempotency_key`. After a lost response, repeat the identical assignment with the same ID. Brain returns the original thread and current status with `deduplicated: true`. Read that thread before continuing. Reusing the key for changed work is rejected. With no key, each call creates a new assignment. Desktop keeps one key while the assignment dialog stays open. Check the board before reopening a failed submission.
 
 Each board command supports `--json`. **Refresh board** checks for updates immediately, and Brain Desktop auto-refreshes every 5 seconds while visible.
 
@@ -314,3 +316,7 @@ pip install -e ".[dev]"
 GM_NO_EMBED=1 pytest -q
 node --check desktop/main.js && node --check desktop/preload.js && node --check desktop/renderer.js && node --check desktop/board.js && node --check desktop/exports.js
 ```
+
+## Verified routine renames
+
+After an exact revision lookup misses, a trusted caller may repeat the search for the **new** name with `--prior-routine` and `--verified-contract` (MCP `prior_routine`, `verified_contract`). First verify a unique committed mapping in a clean checkout and unchanged contract and tests against its direct parent. Use the same project, branch and full current revision. Brain checks active Markdown under the write lock and requires one matching old-name lesson with the exact expression. The caller verifies Git and reruns tests. A current-name record or ambiguous evidence blocks the fallback. Ordinary search never infers renames.

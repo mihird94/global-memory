@@ -337,6 +337,7 @@ $('new-assignment').addEventListener('click', () => {
   const form = $('assignment-form');
   form.reset();
   form.elements.kind.value = 'discussion';
+  form.dataset.assignmentKey = crypto.randomUUID();
   form.elements.author.value = board.author;
   form.elements.project.value = state.project;
   syncThreadDialogFields();
@@ -353,6 +354,7 @@ $('assignment-form').addEventListener('submit', (event) => {
     let created;
     if (fields.kind === 'assignment') {
       created = await bridge.request('board_assign', {
+        idempotency_key: $('assignment-form').dataset.assignmentKey,
         title: fields.title,
         brief: fields.body,
         supervisor: fields.author,
@@ -365,7 +367,9 @@ $('assignment-form').addEventListener('submit', (event) => {
     }
     board.author = fields.author.trim();
     $('assignment-dialog').close();
-    notify(`${threadKinds[fields.kind] || 'Thread'} #${created.id} opened`);
+    notify(created.deduplicated
+      ? `Assignment #${created.id} already exists`
+      : `${threadKinds[fields.kind] || 'Thread'} #${created.id} opened`);
     await refreshBoard({ preferred: created.id });
   });
 });

@@ -375,6 +375,7 @@ class Desktop:
         return self.board.assign(
             title=field(params, "title"),
             brief=field(params, "brief", 250_000),
+            idempotency_key=field(params, "idempotency_key", 200),
             supervisor=field(params, "supervisor"),
             assignee=field(params, "assignee"),
             project=field(params, "project"),
