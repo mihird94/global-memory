@@ -192,6 +192,10 @@ brain board post 2 --by codex/review --status done
 
 For assignments, generate a unique request ID per supervisor across all projects. Pass it as `--idempotency-key` or MCP `idempotency_key`. After a lost response, repeat the identical assignment with the same ID. Brain returns the original thread and current status with `deduplicated: true`. Read that thread before continuing. Reusing the key for changed work is rejected. With no key, each call creates a new assignment. Desktop keeps one key while the assignment dialog stays open. Check the board before reopening a failed submission.
 
+On resuming work, read the thread and check the current brief and sources. Use its own `revision` as `expected_revision` (CLI `--expected-rev`) for progress and approval posts. Use `up_to_post_id` (CLI `--up-to`) for the last message reviewed. Omitting those optional fields permits an unguarded post or acknowledgement through the latest message. A revision check covers the board write only. Verify external actions separately.
+
+Desktop pins the thread revision when you start a reply. When new messages arrive, review them and confirm before submitting your draft. Desktop acknowledgements cover only the displayed revision.
+
 Each board command supports `--json`. **Refresh board** checks for updates immediately, and Brain Desktop auto-refreshes every 5 seconds while visible.
 
 ---

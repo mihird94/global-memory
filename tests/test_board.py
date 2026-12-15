@@ -447,3 +447,34 @@ def test_retry_steering_matches_tool():
     for guidance in (harnesses._load_policy_prompt(), (harnesses._repo_root() / "SKILL.md").read_text(),
                      inspect.getdoc(brain_board)):
         assert "idempotency_key" in guidance and "deduplicated" in guidance
+
+
+def test_desktop_pins_progress_and_ack_to_observed_thread(tmp_path: Path) -> None:
+    desktop = Desktop(tmp_path)
+    board = Board(tmp_path)
+    task = board.assign(supervisor="lead", assignee="worker", title="Rollout", brief="East")["id"]
+    seen = desktop.request("board_read", {"id": task})["revision"]
+    board.post(task, author="lead", message="Correction: North")
+    fields = dict(id=task, author="worker", status="in_progress", message="Starting East")
+    with pytest.raises(ValueError, match="changed"):
+        desktop.request("board_post", {**fields, "expected_revision": seen})
+    ack = desktop.request("board_ack", dict(id=task, actor="worker", up_to_post_id=seen))
+    assert ack["acked_id"] == seen
+    latest = board.read(task)
+    assert latest["status"] == "assigned" and len(latest["posts"]) == 2
+    assert latest["revision"] > ack["acked_id"]
+    assert desktop.request("board_post", {**fields, "expected_revision": latest["revision"],
+                                          "message": "Starting North"})["status"] == "in_progress"
+    for invalid in (True, 1.5, -1, "1"):
+        with pytest.raises(ValueError, match="revision"):
+            desktop.request("board_post", {**fields, "expected_revision": invalid})
+        with pytest.raises(ValueError, match="message ID"):
+            desktop.request("board_ack", dict(id=task, actor="worker", up_to_post_id=invalid))
+
+
+def test_board_steering_explains_reviewed_revision():
+    import inspect
+    from gm import harnesses
+    for text in (harnesses._load_policy_prompt(), (harnesses._repo_root() / "SKILL.md").read_text(),
+                 inspect.getdoc(brain_board)):
+        assert "expected_revision" in text and "up_to_post_id" in text

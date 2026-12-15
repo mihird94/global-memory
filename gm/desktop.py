@@ -388,6 +388,9 @@ class Desktop:
         raw_refs = params.get("refs")
         refs_val = raw_refs if isinstance(raw_refs, list) else [r.strip() for r in field(params, "refs", 2000).split(",") if r.strip()]
         payload_val = params.get("payload") if isinstance(params.get("payload"), dict) else None
+        expected = params.get("expected_revision")
+        if expected is not None and (type(expected) is not int or expected < 1):
+            raise ValueError("Read the thread and supply its positive integer revision.")
         raw_reply = params.get("reply_to")
         if isinstance(raw_reply, bool):
             raise ValueError("reply_to must be a valid message ID.")
@@ -398,6 +401,7 @@ class Desktop:
             message=field(params, "message", 250_000),
             status=field(params, "status"),
             kind=field(params, "kind"),
+            expected_revision=expected,
             reply_to=reply_to,
             to=to_val,
             refs=refs_val,
@@ -413,8 +417,12 @@ class Desktop:
         )
 
     def board_ack(self, params: dict[str, Any]) -> dict[str, Any]:
+        seen = params.get("up_to_post_id")
+        if seen is not None and (type(seen) is not int or seen < 1):
+            raise ValueError("Acknowledge through the last message ID you reviewed.")
         return self.board.ack(
             params.get("id"),
+            up_to_post_id=seen,
             actor=field(params, "author") or field(params, "actor"),
             message=field(params, "message", 250_000),
             post_ack=bool(params.get("post_ack", False)),

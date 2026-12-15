@@ -161,6 +161,7 @@ function setReplyTarget(post) {
     $('board-reply-to-bar').hidden = true;
     return;
   }
+  pinDraft();
   form.elements.reply_to.value = String(post.id);
   $('board-reply-to-label').textContent = `Replying to #${post.id} (${post.author})`;
   $('board-reply-to-bar').hidden = false;
@@ -179,6 +180,7 @@ function renderAssignment(thread) {
   board.thread = thread;
   const form = $('board-reply-form');
   if (!sameThread) {
+    draftRevision = null;
     form.reset();
     form.elements.author.value = board.author;
     setReplyTarget(null);
@@ -269,6 +271,7 @@ function renderAssignment(thread) {
   $('thread-empty').hidden = true;
   $('thread-content').hidden = false;
   updateBoardActions();
+  updateDraftWarning();
   reader.scrollTop = sameThread ? scrollTop : 0;
 }
 
@@ -324,9 +327,10 @@ $('board-ack-btn').addEventListener('click', async () => {
   if (!board.thread) return;
   const actor = board.author || $('board-actor-filter').value.trim();
   if (!actor) return;
+  const { id, revision } = board.thread;
   try {
-    await bridge.request('board_ack', { id: board.thread.id, actor, post_ack: false });
-    notify(`Thread #${board.thread.id} acknowledged`);
+    await bridge.request('board_ack', { id, actor, post_ack: false, up_to_post_id: revision });
+    notify(`Thread #${id} acknowledged through #${revision}`);
     await refreshBoard();
   } catch (error) {
     notify(error.message);
@@ -375,6 +379,31 @@ $('assignment-form').addEventListener('submit', (event) => {
 });
 
 const replyForm = $('board-reply-form');
+let draftRevision = null;
+let draftEdits = 0;
+
+function pinDraft() {
+  if (!board.thread) return;
+  draftRevision ??= board.thread.revision;
+  draftEdits++;
+}
+
+function updateDraftWarning() {
+  const stale = draftRevision !== null && draftRevision !== board.thread?.revision;
+  $('board-draft-warning').hidden = !stale;
+  $('board-post').disabled = board.posting || stale;
+  return stale;
+}
+
+replyForm.addEventListener('input', pinDraft);
+replyForm.addEventListener('change', pinDraft);
+$('board-draft-review').addEventListener('click', () => {
+  if (!board.thread || board.posting) return;
+  draftRevision = board.thread.revision;
+  $('board-reply-error').hidden = true;
+  updateDraftWarning();
+  replyForm.elements.message.focus();
+});
 replyForm.elements.author.addEventListener('input', () => {
   board.author = replyForm.elements.author.value.trim();
   updateBoardActions();
@@ -383,15 +412,18 @@ replyForm.elements.status.addEventListener('change', updateBoardActions);
 replyForm.elements.kind.addEventListener('change', updateBoardActions);
 replyForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (board.posting || !board.thread) return;
+  if (board.posting || !board.thread || updateDraftWarning()) return;
+  pinDraft();
+  const submitted = draftEdits;
   const thread = board.thread.id;
   const fields = Object.fromEntries(new FormData(event.currentTarget));
   board.posting = true;
   $('board-post').disabled = true;
   $('board-reply-error').hidden = true;
   try {
-    await bridge.request('board_post', { id: thread, ...fields });
-    if (thread === board.thread?.id && replyForm.elements.message.value === fields.message) {
+    await bridge.request('board_post', { id: thread, ...fields, expected_revision: draftRevision });
+    if (thread === board.thread?.id && submitted === draftEdits) {
+      draftRevision = null;
       replyForm.elements.message.value = '';
       replyForm.elements.status.value = '';
       replyForm.elements.kind.value = 'message';
@@ -401,10 +433,13 @@ replyForm.addEventListener('submit', async (event) => {
     }
     await refreshBoard();
   } catch (error) {
+    if (thread !== board.thread?.id) return;
+    if (error.message.includes('changed')) await openAssignment(thread);
+    if (thread !== board.thread?.id) return;
     $('board-reply-error').textContent = error.message;
     $('board-reply-error').hidden = false;
   } finally {
     board.posting = false;
-    $('board-post').disabled = false;
+    updateDraftWarning();
   }
 });

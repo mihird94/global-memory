@@ -106,7 +106,8 @@ def _board_arguments(parser: argparse.ArgumentParser) -> None:
     post.add_argument("--to", action="append", default=[], help="Target actor(s) in this message")
     post.add_argument("--ref", action="append", dest="refs", default=[], help="Attach memory ID or path reference")
     post.add_argument("--payload-json", default="", help="Optional JSON object payload")
-    post.add_argument("--expected-rev", type=int, default=None)
+    post.add_argument("--expected-rev", type=int, default=None,
+                      help="Reviewed thread revision. On conflict, reread and reassess before posting.")
     post.add_argument("--idempotency-key", default="")
 
     ack = sub.add_parser("ack", help="Mark a thread read and acknowledged")

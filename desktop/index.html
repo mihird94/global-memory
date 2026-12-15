@@ -195,6 +195,10 @@
             </div>
             <label class="sr-only" for="board-message">Message</label>
             <textarea name="message" id="board-message" rows="2" maxlength="250000" placeholder="Post a message, question, proposal, or status update…"></textarea>
+            <div class="board-reply-banner" id="board-draft-warning" hidden>
+              <span role="alert">Thread updated. Review the latest messages and check your draft.</span>
+              <button type="button" class="text-button" id="board-draft-review">I reviewed the changes</button>
+            </div>
             <div class="board-reply-footer"><p class="form-error" id="board-reply-error" role="alert" hidden></p><button type="submit" class="button primary" id="board-post">Post message</button></div>
           </form>
         </div>

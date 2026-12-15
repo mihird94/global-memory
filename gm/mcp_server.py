@@ -311,7 +311,7 @@ def brain_project(name: str = "", update: str = "", repo_root: str = "") -> str:
 
 @mcp.tool()
 def brain_forget(id_or_path: str) -> str:
-    """Reversibly archive a stale, incorrect, or superseded memory. Verify the exact ID with brain_search and brain_read first. The Markdown moves to the archive and drops out of search."""
+    """Reversibly archive a stale, incorrect, or superseded memory. Verify the exact ID with brain_search and brain_read first. The Markdown leaves active search. Review dependent notes, pending work and exports separately."""
     t0 = time.perf_counter()
     root = gm_home()
     try:
@@ -367,7 +367,9 @@ def brain_board(
             Retry only the identical assignment with that key. If deduplicated, read the
             existing thread before resuming. Acknowledgement does not mean acceptance.
         post: Post a message (`message_kind`: message|question|answer|proposal|decision|handoff|ack) or `status` transition.
-        ack: Mark `thread_id` read and acknowledged by `actor`, optionally through `up_to_post_id`;
+            For progress and approvals, set expected_revision to the reviewed thread's revision.
+            On conflict reread the thread, verify the new brief and revise the work before retrying.
+        ack: Mark `thread_id` read and acknowledged by `actor`, through the last reviewed message using `up_to_post_id`;
             set `post_ack=True` or provide `message` to append an acknowledgement message.
         wait: Long-poll up to 60s for updates past `since_rev` (scoped by `actor` or `thread_id`).
         register: Heartbeat `actor` presence (`harness`, `status`, `project`, `message` as summary, `refs` as capabilities).
