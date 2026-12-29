@@ -1,5 +1,11 @@
 const $ = (id) => document.getElementById(id);
-const bridge = window.brain;
+let deviceHost = '';
+const bridge = {
+  platform: window.brain.platform,
+  copy: window.brain.copy,
+  openLink: window.brain.openLink,
+  request: (action, params) => window.brain.request(action, params, deviceHost),
+};
 const markdown = window.markdownit({ html: false, linkify: false });
 markdown.validateLink = (href) => /^https?:\/\//i.test(href);
 markdown.renderer.rules.image = (tokens, i) => {
@@ -168,6 +174,7 @@ async function loadList({ refresh = false, append = false, preferred = '', revea
     $('library-subtitle').replaceChildren(element('span', '', `${prefix}${number.format(count)} ${noun}`));
     if (data.mode) $('library-subtitle').append(element('span', 'mode', modes[data.mode] || data.mode));
     if (data.counts) renderNav(data);
+    connectionStatus('live');
     $('search-warning').hidden = !data.verify;
     state.items = append ? [...state.items, ...data.items] : data.items;
     $('pagination').hidden = searching || state.items.length >= (data.total || 0);
@@ -177,7 +184,7 @@ async function loadList({ refresh = false, append = false, preferred = '', revea
       const focusedId = live ? document.activeElement?.closest('.memory-row')?.dataset.id : '';
       if (state.items.length) $('results').replaceChildren(...state.items.map(memoryRow));
       else if (searching) libraryMessage('No matches in this scope', 'Try a different query or broaden your filters.');
-      else libraryMessage('No memories here', $('clear-filters').hidden ? 'Use New memory to save something.' : 'Clear or change the filters.');
+      else libraryMessage('No memories here', $('clear-filters').hidden ? (deviceHost ? 'No memories on this device.' : 'Use New memory to save something.') : 'Clear or change the filters.');
       if (focusedId) {
         const focused = [...$('results').querySelectorAll('.memory-row')].find((row) => row.dataset.id === focusedId);
         focused?.focus({ preventScroll: true });
@@ -190,7 +197,9 @@ async function loadList({ refresh = false, append = false, preferred = '', revea
     else if (!append && state.items.length && !narrow()) await openMemory(state.items[0].id);
     else if (!append) clearReader();
   } catch (error) {
-    if (serial !== state.listRequest || live) return;
+    if (serial !== state.listRequest) return;
+    if (deviceHost) connectionStatus('offline');
+    if (live) return;
     if (append) notify(error.message);
     else {
       $('library-subtitle').textContent = searching ? 'Search unavailable' : 'Library unavailable';
@@ -230,7 +239,7 @@ async function refreshReader(serial) {
 }
 
 async function checkForUpdates() {
-  if (document.hidden || document.querySelector('dialog[open]')) return;
+  if (!devicesReady || document.hidden || document.querySelector('dialog[open]')) return;
   if (state.view === 'board') {
     await refreshBoard({ quiet: true });
     return;
@@ -244,11 +253,11 @@ async function checkForUpdates() {
   const serial = state.listRequest;
   try {
     const { catalog_revision: revision } = await bridge.request('changes');
-    if (state.view === 'library' && serial === state.listRequest && revision !== state.catalogRevision && !document.querySelector('dialog[open]')) {
+    if (state.view === 'library' && serial === state.listRequest && (revision !== state.catalogRevision || $('connection').dataset.status === 'offline') && !document.querySelector('dialog[open]')) {
       await loadList({ live: true });
     }
   } catch {
-    // A later poll retries. Refresh library reports any persistent error.
+    if (deviceHost && serial === state.listRequest) connectionStatus('offline');
   } finally {
     checkingForUpdates = false;
   }
@@ -261,7 +270,7 @@ function setWorkspace(view) {
   const library = view === 'library';
   $('panes').hidden = !library;
   $('search-form').hidden = !library;
-  $('new-memory').hidden = !library;
+  $('new-memory').hidden = !library || Boolean(deviceHost);
   $('board-view').hidden = !board;
   $('board-filter').hidden = !board;
   $('new-assignment').hidden = !board;
@@ -363,11 +372,11 @@ function renderMemory(note) {
   for (const value of [note.project, formatDay(note.updated_at), note.epistemic, note.author, note.provenance]) {
     if (value) details.append(element('span', '', `· ${value}`));
   }
-  if (note.readonly) details.append(element('span', 'pill readonly-tag', 'Read-only source'));
+  if (deviceHost || note.readonly) details.append(element('span', 'pill readonly-tag', 'Read-only source'));
   $('tags').replaceChildren(...note.tags.map((tag) => element('span', 'tag', tag)));
   $('tags').hidden = note.tags.length === 0;
-  $('edit').hidden = note.readonly || note.kind === 'episode';
-  $('archive').hidden = note.readonly;
+  $('edit').hidden = Boolean(deviceHost) || note.readonly || note.kind === 'episode';
+  $('archive').hidden = Boolean(deviceHost) || note.readonly;
   const journal = note.kind === 'journal';
   $('edit').querySelector('span').textContent = journal ? 'New journal entry' : note.subject && note.predicate ? 'Update value' : 'Edit';
   const lines = note.markdown.split('\n');
@@ -658,7 +667,6 @@ document.addEventListener('keydown', (event) => {
 });
 
 if (bridge.platform !== 'darwin') $('search-shortcut').textContent = 'Ctrl K';
-loadList({ refresh: true });
 window.setInterval(checkForUpdates, LIVE_REFRESH_MS);
 window.addEventListener('focus', checkForUpdates);
 document.addEventListener('visibilitychange', () => {

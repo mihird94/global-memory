@@ -237,6 +237,14 @@ The Brain desktop workspace browses the same memories, board threads, and safe e
 
 Brain polls every five seconds when idle (skipping active Inbox/Profile edits so drafts are never overwritten). Press **⌘K** (macOS) or **Ctrl+K** to focus search.
 
+### Switch memory devices
+
+Choose **This Mac** (or **This computer**) under the Brain logo to switch libraries. The app starts locally and offers **Mini PC** automatically if your SSH config includes a `Host minipc` entry. Use **+** beside the selector to test and save another device by display name and SSH alias. To remove a saved device, switch away from it and open **+** again. Removal only forgets the connection.
+
+Use a trusted SSH host with a verified host key and noninteractive login. Configure ports and usernames in your SSH config. The remote computer needs a compatible Brain checkout and virtual environment in `~/projects/global-memory` with an existing memory store in `~/memories` or its remote `GM_HOME`. No desktop installation is needed there.
+
+Remote mode supports browsing, search, reading, copying and live refresh. Brain sends the current search to the selected host over SSH. The host maintains its own search index. Libraries remain separate. Editing, the agent board, context, usage and safe exports stay local. If the connection drops, the sidebar reports the interruption and retries while that library is open.
+
 ### Run from the checkout
 
 With Python 3.11+ and Node.js 22.12+ installed, run:
@@ -318,6 +326,8 @@ Refresh the desktop library or run `brain search` to pick up the new source. `br
 ```bash
 pip install -e ".[dev]"
 GM_NO_EMBED=1 pytest -q
+node --test tests/desktop-devices.cjs
+desktop/node_modules/.bin/electron tests/desktop-switch.cjs
 node --check desktop/main.js && node --check desktop/preload.js && node --check desktop/renderer.js && node --check desktop/board.js && node --check desktop/exports.js
 ```
 

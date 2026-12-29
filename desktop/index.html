@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="node_modules/markdown-it/dist/browser/markdown-it.umd.min.js" defer></script>
   <script src="renderer.js" defer></script>
+  <script src="switcher.js" defer></script>
   <script src="board.js" defer></script>
   <script src="exports.js" defer></script>
 </head>
@@ -39,6 +40,14 @@
   <aside class="sidebar" aria-label="Workspace navigation">
     <div class="window-space"></div>
     <div class="wordmark"><span class="brain-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Brain</span></div>
+    <div class="device-bar">
+      <label class="device-choice">
+        <span class="sr-only">Memory device</span>
+        <select id="device" aria-label="Memory device" disabled><option value="">This computer</option></select>
+        <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+      </label>
+      <button id="add-device" class="icon-button sidebar-button" title="Add or manage devices" aria-label="Add device" disabled><svg><use href="#i-plus"/></svg></button>
+    </div>
     <nav class="library-nav" aria-label="Memory library">
       <h2>Library</h2>
       <button class="nav-item active" data-scope="all" aria-current="page"><svg><use href="#i-library"/></svg><span>All memories</span><span class="nav-count" id="count-all"></span></button>
@@ -54,11 +63,11 @@
     <div class="sidebar-bottom">
       <button class="nav-item" id="context"><svg><use href="#i-context"/></svg><span>Session context</span></button>
       <button class="nav-item" id="status"><svg><use href="#i-index"/></svg><span>Index &amp; usage</span></button>
-      <div class="local-label" title="Brain checks for new memories while this window is open"><span class="local-dot"></span><span>Live updates</span></div>
+      <div id="connection" role="status" class="local-label" title="Brain checks for new memories while this window is open"><span class="local-dot"></span><span id="connection-text">Live updates</span></div>
     </div>
   </aside>
 
-  <main class="workspace">
+  <main class="workspace" id="workspace" inert>
     <header class="toolbar">
       <form id="search-form" class="search-form" role="search">
         <button type="submit" class="icon-button search-submit" aria-label="Search memories" title="Search memories"><svg><use href="#i-search"/></svg></button>
@@ -365,6 +374,24 @@
       <div class="dialog-body"><p id="archive-copy"></p><p class="field-hint">The Markdown file moves to <code>_archive_v3</code> in your memory folder.</p></div>
       <p class="form-error" id="archive-error" role="alert" hidden></p>
       <div class="dialog-footer"><button class="button secondary close-dialog" type="button" autofocus>Cancel</button><button class="button danger" id="confirm-archive" type="submit">Archive memory</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="device-dialog" aria-labelledby="device-title">
+    <form id="device-form">
+      <div class="dialog-heading"><h2 id="device-title">Add device</h2><button type="button" class="icon-button close-dialog" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+      <div class="dialog-fields">
+        <p class="field-hint">Browse and search another Brain library over SSH. Remote memories are read-only and stay on that device.</p>
+        <label>Device name<input id="device-name" required maxlength="40" placeholder="Home server" autocomplete="off"></label>
+        <label>SSH host or alias<input id="device-host" required maxlength="253" placeholder="home-server" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <p class="field-hint">Use a trusted SSH host that connects without a password prompt. Brain must be installed in <code>~/projects/global-memory</code> on the remote device.</p>
+        <div id="saved-devices"></div>
+      </div>
+      <p id="device-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-footer">
+        <button type="button" class="button secondary close-dialog">Cancel</button>
+        <button type="submit" id="device-connect" class="button primary">Connect &amp; switch</button>
+      </div>
     </form>
   </dialog>
 

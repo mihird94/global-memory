@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const { existsSync, mkdirSync } = require('node:fs');
 const { homedir } = require('node:os');
 const path = require('node:path');
-const { createInterface } = require('node:readline');
+const { connect, registry, remoteActions } = require('./devices');
 
 const root = path.resolve(__dirname, '..');
 const localPython = path.join(root, '.venv', 'bin', 'python');
@@ -19,69 +19,76 @@ const actions = new Set([
 const icon = path.join(__dirname, 'assets', 'brain.png');
 
 let window;
-let backend;
-let nextId = 0;
-const pending = new Map();
+let local;
+let remote;
+let activeHost = '';
+let changing = false;
 
-function startBackend() {
-  const child = spawn(python, ['-u', '-m', 'gm.desktop'], {
-    cwd: root,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-    stdio: ['pipe', 'pipe', 'pipe'],
+function startLocal() {
+  return spawn(python, ['-u', '-m', 'gm.desktop'], {
+    cwd: root, env: { ...process.env, PYTHONIOENCODING: 'utf-8' }, stdio: 'pipe',
   });
-  backend = child;
-  child.stderr.pipe(process.stderr, { end: false });
-  child.stdin.on('error', () => { /* The close event reports the backend failure. */ });
-  const lines = createInterface({ input: child.stdout });
-  lines.on('line', (line) => {
-    let reply;
-    try {
-      reply = JSON.parse(line);
-    } catch {
-      return;
-    }
-    const job = pending.get(reply.id);
-    if (!job) return;
-    pending.delete(reply.id);
-    clearTimeout(job.timer);
-    if (reply.error) job.reject(new Error(reply.error));
-    else job.resolve(reply.result);
-  });
-  child.on('error', (error) => console.error('Brain backend:', error.message));
-  child.on('close', () => {
-    if (backend !== child) return;
-    backend = undefined;
-    for (const job of pending.values()) {
-      clearTimeout(job.timer);
-      job.reject(new Error('The Brain backend stopped. Confirm the Python environment is installed, then refresh.'));
-    }
-    pending.clear();
-  });
-  return child;
 }
 
-function request(action, params) {
-  const child = backend || startBackend();
-  const id = ++nextId;
-  const timeoutMs = (action === 'export_discover' || action === 'export_stage') ? 180_000 : 90_000;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error('Brain took too long to respond. Refresh to check the result.'));
-    }, timeoutMs);
-    pending.set(id, { resolve, reject, timer });
-    child.stdin.write(`${JSON.stringify({ id, action, params })}\n`);
-  });
+function request(host, action, params) {
+  if (host !== activeHost) throw new Error('The selected device changed. Refresh the library.');
+  if (host) {
+    if (!remoteActions.has(action)) throw new Error('Remote libraries are read-only.');
+    if (!remote || remote.closed) remote = connect(host);
+    return remote.request(action, params);
+  }
+  if (!local || local.closed) local = connect('', startLocal);
+  return local.request(action, params);
 }
+
+function select(host) {
+  remote?.close();
+  remote = undefined;
+  activeHost = host;
+}
+
+ipcMain.handle('brain:devices', async (event, action, data) => {
+  if (!fromWindow(event)) return { error: 'Invalid window.' };
+  if (changing) return { error: 'A device change is already in progress.' };
+  changing = true;
+  try {
+    const devices = registry(path.join(app.getPath('userData'), 'devices.json'), path.join(homedir(), '.ssh', 'config'));
+    if (action === 'add') {
+      await devices.add(data, async host => {
+        const test = connect(host);
+        try {
+          const result = await test.request('changes', {});
+          if (!result?.catalog_revision) throw new Error('This device needs a compatible Brain installation.');
+        } finally { test.close(); }
+      });
+      if (!fromWindow(event)) return { error: 'The original window was closed.' };
+      select(data.host);
+    } else if (action === 'remove') {
+      if (data.host === activeHost) throw new Error('Switch away from this device before removing it.');
+      devices.remove(data.host);
+    } else if (action === 'select') {
+      if (data.host !== '' && !devices.list().some(d => d.host === data.host)) throw new Error('Unknown device.');
+      select(data.host);
+    } else if (action !== 'list') throw new Error('Unknown device action.');
+    if (action === 'select' || action === 'add') {
+      // Keep the navigation guard intact. Only the main process reloads the library.
+      setImmediate(() => window?.webContents.reload());
+      return {};
+    }
+    return { devices: devices.list(), host: activeHost };
+  } catch (error) {
+    return { error: error.message };
+  } finally { changing = false; }
+});
 
 function fromWindow(event) {
   return window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
 }
 
-ipcMain.handle('brain:request', async (event, action, params) => {
+ipcMain.handle('brain:request', async (event, host, action, params) => {
   if (!fromWindow(event) || !actions.has(action)) return { error: 'Invalid Brain request.' };
   try {
-    return { result: await request(action, params) };
+    return { result: await request(host, action, params) };
   } catch (error) {
     return { error: error.message };
   }
@@ -120,7 +127,7 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
-  window.on('closed', () => { window = undefined; });
+  window.on('closed', () => { select(''); window = undefined; });
   window.once('ready-to-show', () => window.show());
   window.loadFile(path.join(__dirname, 'index.html'));
 }
@@ -146,5 +153,5 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('activate', () => { if (!window) createWindow(); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-  app.on('before-quit', () => backend?.kill());
+  app.on('before-quit', () => { local?.close(); remote?.close(); });
 }

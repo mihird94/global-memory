@@ -386,3 +386,22 @@ dialog::backdrop { background: #15271d65; }
 .export-inbox-fields { display: grid; gap: .7rem; margin: 1rem 0; }
 .export-inbox-fields label { display: grid; gap: .3rem; }
 .export-inbox-fields input, .export-inbox-fields textarea { width: 100%; }
+
+/* Device selector */
+.wordmark { padding-bottom: 14px; }
+.device-bar { display: flex; align-items: center; gap: 5px; margin: 0 0 20px; }
+.device-choice { flex: 1; min-width: 0; position: relative; }
+.device-choice select { width: 100%; appearance: none; padding: 8px 28px 8px 10px; border: 1px solid #455c50; border-radius: 7px; background: #253a30; color: #e5f2e8; font-size: 13px; font-weight: 600; text-overflow: ellipsis; cursor: pointer; }
+.device-choice svg { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; width: 15px; height: 15px; color: var(--mint); }
+.device-choice select:hover { background: #30483b; }
+.device-choice select:focus-visible { outline-color: var(--mint); }
+#connection[data-status="offline"] .local-dot { background: #efab87; }
+#connection[data-status="connecting"] .local-dot { background: #ead29d; }
+#device-dialog { width: min(460px, calc(100% - 30px)); }
+#saved-devices:empty { display: none; }
+.device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+@media (max-height: 690px) {
+  .wordmark { padding-block: 4px 9px; }
+  .library-nav, .device-bar { margin-bottom: 10px; }
+  .sidebar-bottom { padding-top: 4px; }
+}
