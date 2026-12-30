@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { existsSync, mkdirSync } = require('node:fs');
@@ -6,6 +6,7 @@ const { homedir } = require('node:os');
 const path = require('node:path');
 const { connect, registry, remoteActions, discover, checkInstallation } = require('./devices');
 
+const { installIfMissing } = require('./install');
 const root = path.resolve(__dirname, '..');
 const localPython = path.join(root, '.venv', 'bin', 'python');
 const python = process.env.BRAIN_PYTHON || (existsSync(localPython) ? localPython : 'python3');
@@ -58,6 +59,19 @@ ipcMain.handle('brain:devices', async (event, action, data) => {
   changing = true;
   try {
     const devices = registry(path.join(app.getPath('userData'), 'devices.json'));
+    if (action === 'install') {
+      const { host } = data;
+      const check = await checkInstallation(host);
+      if (!check.missing) return check;
+      if (!fromWindow(event)) return { error: 'Window closed.' };
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'question', title: 'Install Brain', message: 'Install Brain on ' + host + '?',
+        detail: 'Send the committed Brain Python package over SSH and download dependencies with pip. Create a private environment in ~/.local/share/brain-desktop/runtime and initialize the remote memory folder. Existing memories are preserved. No administrator privileges are needed.',
+        buttons: ['Cancel', 'Install Brain'], defaultId: 0, cancelId: 0,
+      });
+      if (response !== 1 || !fromWindow(event)) return { cancelled: true };
+      return await installIfMissing(host);
+    }
     if (action === 'add') {
       await devices.add(data, async host => {
         const test = connect(host);

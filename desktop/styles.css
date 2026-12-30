@@ -411,3 +411,4 @@ dialog::backdrop { background: #15271d65; }
 #manual-device input { min-width: 0; }
 #device-check { color: var(--accent); overflow-wrap: anywhere; }
 #device-check:empty { display: none; }
+#device-setup .button { margin-top: 10px; }

@@ -79,6 +79,7 @@ const manualHost = $('device-host');
 function resetCheck() {
   checkSerial++;
   verifiedHost = '';
+  $('device-setup').hidden = true;
   $('device-error').hidden = true;
   $('device-check').textContent = '';
   $('device-name-field').hidden = $('device-name').disabled = $('device-connect').disabled = true;
@@ -92,6 +93,12 @@ async function verifyHost(host) {
   try {
     const result = await window.brain.devices('check', { host });
     if (serial !== checkSerial || !deviceDialog.open) return;
+    if (result.missing) {
+      $('device-check').textContent = 'SSH connected. No compatible Brain installation found on ' + host + '.';
+      $('device-setup').hidden = false;
+      $('install-brain').dataset.host = host;
+      return;
+    }
     verifiedHost = host;
     $('device-check').textContent = 'Brain ' + result.version + ' found on ' + host + '.';
     $('device-name').value = host.slice(0, 40);
@@ -104,6 +111,20 @@ async function verifyHost(host) {
   }
 }
 
+$('install-brain').addEventListener('click', async () => {
+  const button = $('install-brain');
+  const host = button.dataset.host;
+  if (busyDialog || $('device-setup').hidden) return;
+  picker.disabled = manualHost.disabled = $('check-host').disabled = true;
+  button.textContent = 'Installing…';
+  await submitForm(deviceDialog, button, $('device-error'), async () => {
+    const result = await window.brain.devices('install', { host });
+    if (!result.cancelled) await verifyHost(host);
+  });
+  picker.disabled = manualHost.disabled = $('check-host').disabled = false;
+  button.textContent = 'Install Brain…';
+});
+
 picker.addEventListener('change', () => {
   resetCheck();
   const manual = picker.value === '*';
@@ -113,7 +134,7 @@ picker.addEventListener('change', () => {
 });
 manualHost.addEventListener('input', resetCheck);
 manualHost.addEventListener('keydown', event => {
-  if (event.key === 'Enter') {
+  if (event.key === 'Enter' && !busyDialog) {
     event.preventDefault();
     verifyHost(manualHost.value.trim());
   }

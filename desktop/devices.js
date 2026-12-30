@@ -62,8 +62,10 @@ function discover(config) {
 // Use the same interpreter selection for both detection and browsing.
 // Detection imports the bridge without opening the index or reading memories.
 const remoteSetup = [
-  'runtime="$HOME/projects/global-memory/.venv/bin/python"',
-  'if [ -x "$runtime" ]; then cd "$HOME/projects/global-memory" || exit 40',
+  'runtime="$HOME/.local/share/brain-desktop/runtime/bin/python"',
+  'if [ -x "$runtime" ]; then cd "$HOME/.local/share/brain-desktop" || exit 40',
+  'elif [ -x "$HOME/projects/global-memory/.venv/bin/python" ]; then cd "$HOME/projects/global-memory" || exit 40; runtime="$PWD/.venv/bin/python"',
+
   'else cli=$(command -v brain 2>/dev/null || true)',
   'if [ -z "$cli" ]; then cli="$HOME/.local/bin/brain"; fi',
   'runtime="${cli%/*}/python"',
@@ -86,7 +88,7 @@ async function checkInstallation(host, run = execFileAsync) {
   try {
     output = await run('ssh', args, { timeout: 15000, maxBuffer: 65536 });
   } catch (error) {
-    if (error.code === 40) throw new Error('SSH connected. No compatible Brain installation found on ' + host + '.');
+    if (error.code === 40) return { host, missing: true };
     if (error.code === 41) throw new Error('Brain is installed, but its memory folder is missing or inaccessible.');
     throw new Error('Could not connect to ' + host + '. Check SSH access and the trusted host key, then retry.');
   }

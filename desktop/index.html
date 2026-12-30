@@ -388,6 +388,10 @@
           <button type="button" class="button secondary" id="check-host">Check installation</button>
         </div>
         <p class="field-hint" id="device-check" role="status"></p>
+        <div id="device-setup" hidden>
+          <p class="field-hint">Requires Python 3.11+, venv and internet access on the remote Mac or Linux device. Only the Brain backend and dependencies are installed.</p>
+          <button class="button secondary" type="button" id="install-brain">Install Brain…</button>
+        </div>
         <label id="device-name-field" hidden>Device name<input id="device-name" required maxlength="40" autocomplete="off" disabled></label>
         <p class="field-hint">Only the host you choose is checked. Use a trusted SSH connection that works without a password prompt.</p>
         <div id="saved-devices"></div>

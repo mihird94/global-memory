@@ -1,6 +1,6 @@
 // From the repo root: desktop/node_modules/.bin/electron tests/desktop-switch.cjs
 // Disposable profiles and a fake SSH transport. No actual hosts or libraries used.
-const { app } = require('electron');
+const { app, dialog } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -17,6 +17,11 @@ fs.writeFileSync(path.join(tmp, '.ssh/config'), 'Host test-host missing-host off
 process.env.GM_HOME = path.join(tmp, 'local');
 process.env.GM_NO_EMBED = process.env.GM_NO_RERANK = '1';
 fs.writeFileSync(path.join(tmp, 'devices.json'), JSON.stringify([{ name: 'Offline', host: 'offline.invalid' }]));
+let confirmedHost = '';
+dialog.showMessageBox = async (_, opts) => {
+  confirmedHost = opts.message;
+  return { response: 0 };
+};
 const fake = path.join(tmp, 'ssh');
 fs.writeFileSync(fake, `#!/bin/sh
 for arg do
@@ -59,10 +64,14 @@ async function exercise(win) {
   assert.deepEqual(await js("Array.from($('ssh-host').options,o=>o.value)"), ['', 'missing-host', 'test-host', '*']);
   assert(await js("$('device-connect').disabled"));
   await js("$('ssh-host').value='missing-host'; $('ssh-host').dispatchEvent(new Event('change'))");
-  await wait("$('device-error').textContent.includes('No compatible Brain')");
+  await wait("!$('device-setup').hidden && $('device-check').textContent.includes('No compatible Brain')");
+  await js("$('install-brain').click()");
+  await wait("!$('install-brain').disabled");
+  assert.match(confirmedHost, /missing-host/);
   assert(await js("$('device-connect').disabled && $('device').options.length===2"));
   await js("$('ssh-host').value='test-host'; $('ssh-host').dispatchEvent(new Event('change'))");
   await wait("$('device-check').textContent.includes('3.2.4') && !$('device-connect').disabled");
+  assert(await js("$('device-setup').hidden"));
   await js("$('device-name').value='Lab'; $('device-form').requestSubmit()");
   await wait("$('device').value==='test-host' && $('count-all').textContent==='0'");
   assert(await js("$('new-memory').hidden && $('board-nav').hidden && $('reader-content').hidden"));

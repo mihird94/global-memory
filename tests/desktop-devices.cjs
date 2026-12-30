@@ -77,7 +77,8 @@ test('SSH discovery reads includes and literal aliases only', t => {
 });
 
 test('installation detection distinguishes missing bridge, missing store and SSH failure', async () => {
-  for (const [code, pattern] of [[40,/No compatible/],[41,/memory folder/],[255,/Could not connect/]]) {
+  assert.deepEqual(await checkInstallation('lab', async () => { throw { code: 40 }; }), { host: 'lab', missing: true });
+  for (const [code, pattern] of [[41,/memory folder/],[255,/Could not connect/]]) {
     await assert.rejects(checkInstallation('lab', async () => { throw { code }; }), pattern);
   }
   const result = await checkInstallation('lab', async (command, args) => {
@@ -87,4 +88,18 @@ test('installation detection distinguishes missing bridge, missing store and SSH
     return { stdout: 'BRAIN_VERSION=3.2.4\n' };
   });
   assert.deepEqual(result, { host: 'lab', version: '3.2.4' });
+});
+
+test('installer requires missing bridge, checks again and never installs on SSH error', async () => {
+  const { installIfMissing } = require('../desktop/install');
+  let installs = 0;
+  const setup = async () => { installs++; };
+  const present = { host: 'lab', version: '3.2.4' };
+  const missing = { host: 'lab', missing: true };
+  await installIfMissing('lab', async () => present, setup);
+  await assert.rejects(installIfMissing('lab', async () => { throw Error('SSH unavailable'); }, setup));
+  assert.equal(installs, 0);
+  assert.deepEqual(await installIfMissing('lab', async () => installs ? present : missing, setup), present);
+  assert.equal(installs, 1);
+  await assert.rejects(installIfMissing('lab', async () => missing, setup), /could not be verified/);
 });
