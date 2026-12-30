@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const { existsSync, mkdirSync } = require('node:fs');
 const { homedir } = require('node:os');
 const path = require('node:path');
-const { connect, registry, remoteActions } = require('./devices');
+const { connect, registry, remoteActions, discover, checkInstallation } = require('./devices');
 
 const root = path.resolve(__dirname, '..');
 const localPython = path.join(root, '.venv', 'bin', 'python');
@@ -49,10 +49,15 @@ function select(host) {
 
 ipcMain.handle('brain:devices', async (event, action, data) => {
   if (!fromWindow(event)) return { error: 'Invalid window.' };
+  if (action === 'discover') return { hosts: discover(path.join(homedir(), '.ssh', 'config')) };
+  if (action === 'check') {
+    try { return await checkInstallation(data.host); }
+    catch (error) { return { error: error.message }; }
+  }
   if (changing) return { error: 'A device change is already in progress.' };
   changing = true;
   try {
-    const devices = registry(path.join(app.getPath('userData'), 'devices.json'), path.join(homedir(), '.ssh', 'config'));
+    const devices = registry(path.join(app.getPath('userData'), 'devices.json'));
     if (action === 'add') {
       await devices.add(data, async host => {
         const test = connect(host);

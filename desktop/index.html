@@ -382,15 +382,20 @@
       <div class="dialog-heading"><h2 id="device-title">Add device</h2><button type="button" class="icon-button close-dialog" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
       <div class="dialog-fields">
         <p class="field-hint">Browse and search another Brain library over SSH. Remote memories are read-only and stay on that device.</p>
-        <label>Device name<input id="device-name" required maxlength="40" placeholder="Home server" autocomplete="off"></label>
-        <label>SSH host or alias<input id="device-host" required maxlength="253" placeholder="home-server" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <p class="field-hint">Use a trusted SSH host that connects without a password prompt. Brain must be installed in <code>~/projects/global-memory</code> on the remote device.</p>
+        <label>SSH connection<select id="ssh-host"><option value="">Choose a configured host…</option></select></label>
+        <div id="manual-device" hidden>
+          <label>SSH host or alias<input id="device-host" maxlength="253" placeholder="home-server" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <button type="button" class="button secondary" id="check-host">Check installation</button>
+        </div>
+        <p class="field-hint" id="device-check" role="status"></p>
+        <label id="device-name-field" hidden>Device name<input id="device-name" required maxlength="40" autocomplete="off" disabled></label>
+        <p class="field-hint">Only the host you choose is checked. Use a trusted SSH connection that works without a password prompt.</p>
         <div id="saved-devices"></div>
       </div>
       <p id="device-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-footer">
         <button type="button" class="button secondary close-dialog">Cancel</button>
-        <button type="submit" id="device-connect" class="button primary">Connect &amp; switch</button>
+        <button type="submit" id="device-connect" class="button primary" disabled>Add &amp; switch</button>
       </div>
     </form>
   </dialog>

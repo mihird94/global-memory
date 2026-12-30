@@ -1,13 +1,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
 const { createInterface } = require('node:readline');
 
+const execFileAsync = require('node:util').promisify(execFile);
+const hostPattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,252}$/;
 const remoteActions = new Set(['browse', 'read', 'changes', 'search']);
 
 function validateHost(host) {
-  if (typeof host !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,252}$/.test(host)) {
-    throw new Error('Enter an SSH host or alias, such as minipc. Configure usernames and ports in your SSH config.');
+  if (typeof host !== 'string' || !hostPattern.test(host)) {
+    throw new Error('Enter an SSH host or alias, such as home-server. Configure usernames and ports in your SSH config.');
   }
   return host;
 }
@@ -18,15 +20,84 @@ function sshArgs(host) {
     '-o', 'ClearAllForwardings=yes', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
     '-o', 'ConnectTimeout=7', '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=2',
     '--', validateHost(host),
-    'test -d "${GM_HOME:-$HOME/memories}" && cd "$HOME/projects/global-memory" && exec .venv/bin/python -u -m gm.desktop'];
+    browseCommand];
 }
 
-function registry(file, config) {
-  function list() {
-    if (!fs.existsSync(file)) {
-      const hasMini = fs.existsSync(config) && /^\s*Host\s+minipc(?:\s|$)/im.test(fs.readFileSync(config, 'utf8'));
-      return hasMini ? [{ name: 'Mini PC', host: 'minipc' }] : [];
+// Only read literal Host entries. SSH itself resolves usernames, ports and Match rules.
+function discover(config) {
+  const hosts = new Map();
+  const seen = new Set();
+  const dir = path.dirname(config);
+  function visit(file, depth) {
+    if (depth > 12 || seen.has(file) || seen.size >= 256) return;
+    seen.add(file);
+    let text;
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size > 1024 * 1024) return;
+      text = fs.readFileSync(file, 'utf8');
+    } catch { return; }
+    for (const line of text.split(/\r?\n/)) {
+      const match = line.match(/^\s*(Host|Include)(?:\s*=\s*|\s+)(.*)$/i);
+      if (!match) continue;
+      const values = match[2].split('#')[0].match(/"[^"]+"|\S+/g) || [];
+      for (const value of values) {
+        const token = value.replace(/^"|"$/g, '');
+        if (match[1].toLowerCase() === 'host') {
+          if (hostPattern.test(token) && !hosts.has(token.toLowerCase())) hosts.set(token.toLowerCase(), token);
+        } else {
+          const pattern = path.resolve(dir, token.replace(/^~\//, path.dirname(dir) + '/'));
+          if (pattern.includes('**')) continue;
+          try {
+            for (const included of fs.globSync(pattern)) visit(included, depth + 1);
+          } catch { /* A missing include should not hide the manual option. */ }
+        }
+      }
     }
+  }
+  visit(config, 0);
+  return [...hosts.values()].sort((a, b) => a.localeCompare(b));
+}
+
+// Use the same interpreter selection for both detection and browsing.
+// Detection imports the bridge without opening the index or reading memories.
+const remoteSetup = [
+  'runtime="$HOME/projects/global-memory/.venv/bin/python"',
+  'if [ -x "$runtime" ]; then cd "$HOME/projects/global-memory" || exit 40',
+  'else cli=$(command -v brain 2>/dev/null || true)',
+  'if [ -z "$cli" ]; then cli="$HOME/.local/bin/brain"; fi',
+  'runtime="${cli%/*}/python"',
+  'if [ ! -x "$runtime" ] && [ -f "$cli" ]; then runtime=$(head -n 1 "$cli" | sed "s/^#!//"); fi',
+  'case "$runtime" in /*/python|/*/python3|/*/python3.[0-9]*) ;; *) runtime=python3 ;; esac',
+  'if ! command -v "$runtime" >/dev/null 2>&1; then runtime=python3; fi',
+  'fi',
+].join('\n');
+const checkCommand = remoteSetup + `
+"$runtime" -B -c 'import gm; from gm.desktop import Desktop; assert all(callable(getattr(Desktop, a, None)) for a in ["browse","changes","read","search"]); print("BRAIN_VERSION="+gm.__version__)' || exit 40
+test -d "\${GM_HOME:-$HOME/memories}" || exit 41`;
+const browseCommand = remoteSetup + `
+test -d "\${GM_HOME:-$HOME/memories}" || exit 41
+exec "$runtime" -u -m gm.desktop`;
+
+async function checkInstallation(host, run = execFileAsync) {
+  const args = sshArgs(host);
+  args[args.length - 1] = checkCommand;
+  let output;
+  try {
+    output = await run('ssh', args, { timeout: 15000, maxBuffer: 65536 });
+  } catch (error) {
+    if (error.code === 40) throw new Error('SSH connected. No compatible Brain installation found on ' + host + '.');
+    if (error.code === 41) throw new Error('Brain is installed, but its memory folder is missing or inaccessible.');
+    throw new Error('Could not connect to ' + host + '. Check SSH access and the trusted host key, then retry.');
+  }
+  const version = output.stdout.match(/^BRAIN_VERSION=([\w.+-]+)\s*$/m)?.[1];
+  if (!version) throw new Error('Could not verify the Brain version on ' + host + '.');
+  return { host, version };
+}
+
+function registry(file) {
+  function list() {
+    if (!fs.existsSync(file)) return [];
     return JSON.parse(fs.readFileSync(file, 'utf8')).map(({ name, host }) => ({ name, host: validateHost(host) }));
   }
   function save(devices) {
@@ -108,4 +179,4 @@ function connect(host, local, launch = spawn) {
   return { request, close, get closed() { return closed; } };
 }
 
-module.exports = { registry, sshArgs, connect, remoteActions };
+module.exports = { discover, checkInstallation, registry, sshArgs, connect, remoteActions };

@@ -11,13 +11,18 @@ const { setTimeout: pause } = require('node:timers/promises');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brain-switch-'));
 app.setPath('userData', tmp);
 app.commandLine.appendSwitch('user-data-dir', tmp);
+process.env.HOME = tmp;
+fs.mkdirSync(path.join(tmp, '.ssh'));
+fs.writeFileSync(path.join(tmp, '.ssh/config'), 'Host test-host missing-host offline.invalid *\n');
 process.env.GM_HOME = path.join(tmp, 'local');
 process.env.GM_NO_EMBED = process.env.GM_NO_RERANK = '1';
 fs.writeFileSync(path.join(tmp, 'devices.json'), JSON.stringify([{ name: 'Offline', host: 'offline.invalid' }]));
 const fake = path.join(tmp, 'ssh');
 fs.writeFileSync(fake, `#!/bin/sh
 for arg do
+  if [ "$arg" = "missing-host" ]; then exit 40; fi
   if [ "$arg" = "test-host" ]; then
+    case "$*" in *BRAIN_VERSION*) echo BRAIN_VERSION=3.2.4; exit 0;; esac
     export GM_HOME="$GM_HOME-remote"
     exec "$TEST_PYTHON" -u -m gm.desktop
   fi
@@ -49,7 +54,16 @@ async function exercise(win) {
   assert.equal(await js("$('count-all').textContent"), '');
   await switchTo('');
   await wait("$('count-all').textContent==='1'");
-  await js("$('add-device').click(); $('device-name').value='Lab'; $('device-host').value='test-host'; $('device-form').requestSubmit()");
+  await js("$('add-device').click()");
+  await wait("!$('ssh-host').disabled");
+  assert.deepEqual(await js("Array.from($('ssh-host').options,o=>o.value)"), ['', 'missing-host', 'test-host', '*']);
+  assert(await js("$('device-connect').disabled"));
+  await js("$('ssh-host').value='missing-host'; $('ssh-host').dispatchEvent(new Event('change'))");
+  await wait("$('device-error').textContent.includes('No compatible Brain')");
+  assert(await js("$('device-connect').disabled && $('device').options.length===2"));
+  await js("$('ssh-host').value='test-host'; $('ssh-host').dispatchEvent(new Event('change'))");
+  await wait("$('device-check').textContent.includes('3.2.4') && !$('device-connect').disabled");
+  await js("$('device-name').value='Lab'; $('device-form').requestSubmit()");
   await wait("$('device').value==='test-host' && $('count-all').textContent==='0'");
   assert(await js("$('new-memory').hidden && $('board-nav').hidden && $('reader-content').hidden"));
   assert(await js("window.brain.request('edit',{},'test-host').then(()=>false,e=>e.message.includes('read-only'))"));

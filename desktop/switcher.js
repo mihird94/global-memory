@@ -71,21 +71,92 @@ deviceSelect.addEventListener('change', async () => {
   catch (error) { notify(error.message); }
 });
 
-$('add-device').addEventListener('click', () => {
+let checkSerial = 0;
+let verifiedHost = '';
+const picker = $('ssh-host');
+const manualHost = $('device-host');
+
+function resetCheck() {
+  checkSerial++;
+  verifiedHost = '';
   $('device-error').hidden = true;
-  $('device-form').reset();
-  deviceDialog.showModal();
-  $('device-name').focus();
+  $('device-check').textContent = '';
+  $('device-name-field').hidden = $('device-name').disabled = $('device-connect').disabled = true;
+}
+
+async function verifyHost(host) {
+  resetCheck();
+  if (!host) return;
+  const serial = checkSerial;
+  $('device-check').textContent = 'Checking ' + host + ' for Brain…';
+  try {
+    const result = await window.brain.devices('check', { host });
+    if (serial !== checkSerial || !deviceDialog.open) return;
+    verifiedHost = host;
+    $('device-check').textContent = 'Brain ' + result.version + ' found on ' + host + '.';
+    $('device-name').value = host.slice(0, 40);
+    $('device-name-field').hidden = $('device-name').disabled = $('device-connect').disabled = false;
+  } catch (error) {
+    if (serial !== checkSerial) return;
+    $('device-check').textContent = '';
+    $('device-error').textContent = error.message;
+    $('device-error').hidden = false;
+  }
+}
+
+picker.addEventListener('change', () => {
+  resetCheck();
+  const manual = picker.value === '*';
+  $('manual-device').hidden = !manual;
+  if (manual) manualHost.focus();
+  else if (picker.value) verifyHost(picker.value);
 });
+manualHost.addEventListener('input', resetCheck);
+manualHost.addEventListener('keydown', event => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    verifyHost(manualHost.value.trim());
+  }
+});
+$('check-host').addEventListener('click', () => verifyHost(manualHost.value.trim()));
+deviceDialog.addEventListener('close', resetCheck);
+
+$('add-device').addEventListener('click', async () => {
+  $('device-form').reset();
+  resetCheck();
+  const serial = checkSerial;
+  $('manual-device').hidden = true;
+  picker.disabled = true;
+  picker.replaceChildren(new Option('Reading SSH config…', ''));
+  deviceDialog.showModal();
+  let hosts = [];
+  try { ({ hosts } = await window.brain.devices('discover')); }
+  catch { /* Manual entry remains available. */ }
+  if (serial !== checkSerial || !deviceDialog.open) return;
+  const saved = new Set(Array.from(deviceSelect.options, o => o.value.toLowerCase()));
+  picker.replaceChildren(new Option('Choose a configured host…', ''));
+  for (const host of hosts) {
+    if (!saved.has(host.toLowerCase())) picker.add(new Option(host, host));
+  }
+  picker.add(new Option('Enter a host manually…', '*'));
+  picker.disabled = false;
+  if (picker.options.length === 2) {
+    picker.value = '*';
+    picker.dispatchEvent(new Event('change'));
+  } else picker.focus();
+});
+
 $('device-form').addEventListener('submit', async event => {
   event.preventDefault();
-  if (!canSwitch()) return;
+  if (!verifiedHost || !canSwitch()) return;
   const button = $('device-connect');
   button.textContent = 'Connecting…';
+  picker.disabled = manualHost.disabled = $('check-host').disabled = true;
   await submitForm(deviceDialog, button, $('device-error'), () => switchDevice('add', {
-    name: $('device-name').value.trim(), host: $('device-host').value.trim(),
+    name: $('device-name').value.trim(), host: verifiedHost,
   }));
-  button.textContent = 'Connect & switch';
+  picker.disabled = manualHost.disabled = $('check-host').disabled = false;
+  button.textContent = 'Add & switch';
 });
 
 async function initializeDevices() {

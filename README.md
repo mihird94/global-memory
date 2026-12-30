@@ -239,9 +239,9 @@ Brain polls every five seconds when idle (skipping active Inbox/Profile edits so
 
 ### Switch memory devices
 
-Choose **This Mac** (or **This computer**) under the Brain logo to switch libraries. The app starts locally and offers **Mini PC** automatically if your SSH config includes a `Host minipc` entry. Use **+** beside the selector to test and save another device by display name and SSH alias. To remove a saved device, switch away from it and open **+** again. Removal only forgets the connection.
+Click **+** below the Brain logo to list named hosts from your SSH config. Select a host to check for Brain, or enter a trusted host manually and click **Check installation**. Discovery reads local configuration only. It skips wildcard patterns and already saved hosts. Once the version appears, choose a display name and click **Add & switch**. The sidebar selector switches between saved libraries and this computer. Brain starts locally. Switch away from a device before removing its saved connection with **+**.
 
-Use a trusted SSH host with a verified host key and noninteractive login. Configure ports and usernames in your SSH config. The remote computer needs a compatible Brain checkout and virtual environment in `~/projects/global-memory` with an existing memory store in `~/memories` or its remote `GM_HOME`. No desktop installation is needed there.
+Use a trusted SSH host with a verified host key and noninteractive login. Configure ports and usernames in your SSH config. Brain checks the standard checkout in `~/projects/global-memory`, then looks for an installed Python environment via the Brain CLI or `python3`. The remote host needs the Python desktop bridge and an existing memory store in `~/memories` or its remote `GM_HOME`. Electron is only needed locally.
 
 Remote mode supports browsing, search, reading, copying and live refresh. Brain sends the current search to the selected host over SSH. The host maintains its own search index. Libraries remain separate. Editing, the agent board, context, usage and safe exports stay local. If the connection drops, the sidebar reports the interruption and retries while that library is open.
 

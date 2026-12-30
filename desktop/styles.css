@@ -405,3 +405,9 @@ dialog::backdrop { background: #15271d65; }
   .library-nav, .device-bar { margin-bottom: 10px; }
   .sidebar-bottom { padding-top: 4px; }
 }
+
+#manual-device { display: flex; align-items: end; gap: 8px; }
+#manual-device label { min-width: 0; flex: 1; }
+#manual-device input { min-width: 0; }
+#device-check { color: var(--accent); overflow-wrap: anywhere; }
+#device-check:empty { display: none; }
